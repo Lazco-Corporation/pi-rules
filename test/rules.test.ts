@@ -1038,6 +1038,7 @@ test("a command rule loads for its command and never for a file", async () => {
   await withTempDirectory(async (cwd) => {
     await writeRule(cwd, ".pi/rules/worktree.md", '---\ncommands: "git worktree"\n---\nUse .worktrees/');
     await writeRule(cwd, ".pi/rules/pr.md", '---\ncommands: ["gh pr create"]\ntiming: after\n---\nOpen against main');
+    await writeRule(cwd, ".pi/rules/force.md", '---\ncommands: "git push --force"\ntiming: after\n---\nAsk first');
     const bash = (command: string) => ({ type: "tool_call", toolName: "bash", toolCallId: "bash-1", input: { command } });
     const loads = async (command: string): Promise<{ blocked: boolean; sources: string[] }> => {
       const fake = createFakePi();
@@ -1077,8 +1078,19 @@ test("a command rule loads for its command and never for a file", async () => {
     // An option can take the next word as its value, so the word after an option never stops the match.
     assert.deepEqual(await loads("git --no-pager log worktree"), worktree);
 
+    // An option in a pattern matches only before the other arguments.
+    assert.deepEqual(await loads("sudo git push -q --force origin"), { blocked: false, sources: [".pi/rules/force.md"] });
+    assert.deepEqual(await loads("git push origin --force"), none);
+
     // The limits that the README names.
-    for (const command of ['bash -c "git worktree list"', 'echo "$(git worktree list)"', "echo `git worktree list`", "git worktree list; echo ${}"]) {
+    for (const command of [
+      'bash -c "git worktree list"',
+      'echo "$(git worktree list)"',
+      "echo `git worktree list`",
+      "git worktree list; echo ${name:-a b}",
+      "timeout 30 git worktree list",
+      "ls | xargs git worktree remove",
+    ]) {
       assert.deepEqual(await loads(command), none, command);
     }
 

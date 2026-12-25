@@ -115,8 +115,12 @@ The rule loads when a `bash` call runs a command that starts with these words.
 - Options before a word do not count, so `git -C ../shop worktree add` matches `git worktree`.
   pi-rules does not know which options of a tool take a value, so it reads the word after an option as the value of that option.
   `git --no-pager log worktree` then also matches `git worktree`, and the rule loads once without need.
+- Write the command and its subcommands.
+  An option in `commands`, such as `git push --force`, matches only before the other arguments: `git push --force origin` matches, and `git push origin --force` does not.
 - Each command in a list, a pipe, a loop, a condition, a subshell, `$(…)`, or `<(…)` is checked.
 - With the default `timing: before`, the call stops until the rule loads, and the agent tries again. With [`timing: after`](#timing), it runs first.
+  pi-rules does not know which commands only read, so `git worktree list` stops too.
+  Write a longer prefix, such as `git worktree add`, to let it run.
 - A rule with `commands` and `paths` or `events` loads for either one: a matching command, or a file tool call that `paths` and `events` match.
 - A project rule matches only a command that runs in the project where you started pi.
 
@@ -124,8 +128,11 @@ A rule tells the agent what to do. It does not enforce it.
 These commands do not load the rule, and pi-rules shows no warning:
 
 - a command inside a script that the agent runs,
+- a command that another command starts, such as `timeout 30 git worktree list` or `xargs git worktree remove`,
 - a command inside quotes, such as `bash -c "git worktree list"` or `"$(git worktree list)"`, inside backticks, or in a heredoc,
-- each command of a call that `shell-quote` cannot parse, such as one with `${}`.
+- each command of a call that `shell-quote` cannot parse, such as one with an unquoted `${name:-a b}`.
+
+A command after `sudo`, `env`, `command`, `nohup`, `time`, or `rtk` does load the rule.
 
 ### Shell commands
 
