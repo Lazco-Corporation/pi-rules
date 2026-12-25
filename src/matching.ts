@@ -7,17 +7,6 @@ import type { Rule, RuleToolName } from "./types.ts";
 
 const FILE_TOOLS = new Set(["read", "edit", "write"]);
 
-/** Options that take the next word as their value and can stand before a subcommand. */
-const VALUE_OPTIONS_BEFORE_SUBCOMMAND = new Map<string, Set<string>>([
-  ["git", new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"])],
-  ["gh", new Set(["-R", "--repo"])],
-  ["kubectl", new Set(["-n", "--namespace", "--context", "--kubeconfig", "--cluster", "--user", "-s", "--server"])],
-  ["docker", new Set(["-H", "--host", "--context", "-c", "--config", "-l", "--log-level"])],
-  ["npm", new Set(["--prefix", "-C", "-w", "--workspace"])],
-  ["pnpm", new Set(["--dir", "-C", "--filter", "-F"])],
-  ["bun", new Set(["--cwd", "--filter", "-F"])],
-]);
-
 /** A file that a tool call reads or changes. */
 export interface ToolTarget {
   /** Absolute path with `/` separators. */
@@ -79,14 +68,23 @@ export function matchingCommand(rule: Rule, command: BashCommand): string | unde
   return rule.commands.find((pattern) => startsWithCommand(command.words, pattern.split(/\s+/)));
 }
 
-/** True when the command starts with the words of the pattern. Options between them do not count, so `git -C dir commit` starts with `git commit`. */
+/**
+ * True when the command starts with the words of the pattern. Options between them do not count, so `git -C dir commit` starts with `git commit`.
+ * Which options take a value differs for each tool, so the word after an option counts as its value unless it is the expected word.
+ * A rule that loads for `git --no-pager log commit` costs one pause. A rule that does not load for `<tool> --profile <name> <command>` is a miss that nobody sees.
+ */
 function startsWithCommand(words: string[], pattern: string[]): boolean {
-  const name = path.basename(words[0] ?? "");
-  if (name !== pattern[0]) return false;
-  const valueOptions = VALUE_OPTIONS_BEFORE_SUBCOMMAND.get(name);
+  if (path.basename(words[0] ?? "") !== pattern[0]) return false;
+  const isOption = (word: string | undefined): word is string => word?.startsWith("-") === true;
   let index = 1;
   for (const expected of pattern.slice(1)) {
-    while (words[index] !== expected && words[index]?.startsWith("-")) index += valueOptions?.has(words[index] ?? "") ? 2 : 1;
+    while (words[index] !== expected && isOption(words[index])) {
+      // `--name=value` holds its own value.
+      const hasOwnValue = words[index]?.includes("=") === true;
+      index++;
+      const next = words[index];
+      if (!hasOwnValue && next !== undefined && next !== expected && !isOption(next)) index++;
+    }
     if (words[index] !== expected) return false;
     index++;
   }

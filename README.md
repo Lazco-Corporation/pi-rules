@@ -113,7 +113,8 @@ Put every worktree in `.worktrees/`.
 The rule loads when a `bash` call runs a command that starts with these words.
 
 - Options before a word do not count, so `git -C ../shop worktree add` matches `git worktree`.
-  pi-rules knows which options of `git`, `gh`, `kubectl`, `docker`, `npm`, `pnpm`, and `bun` take a separate value. For another tool, an option such as `--dir <path>` stops the match, and `--dir=<path>` does not.
+  pi-rules does not know which options of a tool take a value, so it reads the word after an option as the value of that option.
+  `git --no-pager log worktree` then also matches `git worktree`, and the rule loads once without need.
 - Each command in a list, a pipe, a loop, a condition, a subshell, `$(…)`, or `<(…)` is checked.
 - With the default `timing: before`, the call stops until the rule loads, and the agent tries again. With [`timing: after`](#timing), it runs first.
 - A rule with `commands` and `paths` or `events` loads for either one: a matching command, or a file tool call that `paths` and `events` match.

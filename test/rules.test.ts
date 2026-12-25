@@ -1053,6 +1053,7 @@ test("a command rule loads for its command and never for a file", async () => {
     for (const command of [
       "git worktree add x",
       "git -C ../other -c a=b --no-pager worktree list",
+      "git --attr-source HEAD --git-dir=.git worktree list",
       "cd src && FOO=1 /usr/bin/git worktree prune",
       "for d in a b; do git worktree remove $d; done",
       "if true; then rtk git worktree list; fi",
@@ -1062,6 +1063,9 @@ test("a command rule loads for its command and never for a file", async () => {
     ]) assert.deepEqual(await loads(command), worktree, command);
     for (const command of [
       "git log --grep worktree",
+      "git --no-pager log -5",
+      "git -c a=b commit -m worktree",
+      "git --git-dir=.git log worktree",
       "git commit -m 'git worktree add'",
       'git commit -m "feat: x\n\ngit worktree rules load now"',
       "echo git worktree",
@@ -1069,6 +1073,9 @@ test("a command rule loads for its command and never for a file", async () => {
       "cd /tmp && git worktree list",
       "cat src/a.ts > out.ts",
     ]) assert.deepEqual(await loads(command), none, command);
+
+    // An option can take the next word as its value, so the word after an option never stops the match.
+    assert.deepEqual(await loads("git --no-pager log worktree"), worktree);
 
     // The limits that the README names.
     for (const command of ['bash -c "git worktree list"', 'echo "$(git worktree list)"', "echo `git worktree list`", "git worktree list; echo ${}"]) {
