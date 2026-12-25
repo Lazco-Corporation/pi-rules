@@ -298,7 +298,7 @@ function logicalLines(command: string): string[] {
   const text = command.replace(/\\\n/g, " ");
   const lines: string[] = [];
   let lineStart = 0;
-  // The open `"`, `(`, and backticks, innermost last. A substitution in a quote starts new quoting, as in `"$(tr -d '"')"`.
+  // The open `"`, `(`, `${`, and backticks, innermost last. A substitution in a quote starts new quoting, as in `"$(tr -d '"')"`.
   const open: string[] = [];
   const endAt = (found: number) => (found === -1 ? text.length : found);
   for (let index = 0; index < text.length; index++) {
@@ -330,10 +330,13 @@ function logicalLines(command: string): string[] {
       index += 2;
       while (index < text.length && text[index] !== "'") index += text[index] === "\\" ? 2 : 1;
     } else if (char === "$" && next === "{") {
-      index = endAt(text.indexOf("}", index));
+      open.push("{");
+      index++;
+    } else if (char === "}" && open.at(-1) === "{") {
+      open.pop();
     } else if (char === "$" && next === "#") {
       index++;
-    } else if (char === "#") {
+    } else if (char === "#" && open.at(-1) !== "{") {
       // shell-quote starts a comment at each other unquoted `#`, also inside a word. A quote character in a comment opens nothing.
       index = endAt(text.indexOf("\n", index)) - 1;
     } else if (char === "(") {

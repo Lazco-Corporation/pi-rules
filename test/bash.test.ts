@@ -69,6 +69,8 @@ test("finds the files that a command writes", async () => {
       ['echo "$(printf "it\'s")"\ntouch new.md', ["new.md"]],
       ['echo "`printf "it\'s"`"\ntouch new.md', ["new.md"]],
       ["(\n  cd sub\n  touch gen.ts\n)", ["sub/gen.ts"]],
+      ['echo ${x:-"}"}\ntouch new.md', ["new.md"]],
+      ["echo ${x:-'}'} ${#x}\ntouch new.md", ["new.md"]],
     ];
     for (const [command, writes] of cases) {
       assert.deepEqual((await targets(command, cwd, home)).writes, writes, command);
