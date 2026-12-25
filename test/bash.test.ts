@@ -61,6 +61,9 @@ test("finds the files that a command writes", async () => {
       ["if true; then cp a.ts b.ts; fi", ["b.ts"]],
       ["for f in a.ts; do touch loop.txt; done", ["loop.txt"]],
       ["cp $(echo a.ts) dir/copy.ts", ["dir/copy.ts"]],
+      ['echo "one\ntwo" > out.txt', ["out.txt"]],
+      ["ls # don't count this quote\ntouch new.md", ["new.md"]],
+      ["echo $'it\\'s\nfine'\ntouch new.md", ["new.md"]],
     ];
     for (const [command, writes] of cases) {
       assert.deepEqual((await targets(command, cwd, home)).writes, writes, command);
@@ -73,6 +76,8 @@ test("does not count text, file descriptors, or heredoc code as writes", async (
     const commands = [
       "node x.js 2>&1 >/dev/null",
       'git commit -m "fix > x"',
+      'git commit -m "fix\n\ncp a.ts b.ts"',
+      "git commit -m 'fix\necho x > out.txt'",
       "sed -n 1,5p a.ts",
       "python3 - <<'PY'\nopen('a.ts', 'w').write('x')\nPY",
       "cat <<< 'a > b'",

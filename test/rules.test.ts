@@ -1063,6 +1063,7 @@ test("a command rule loads for its command and never for a file", async () => {
     for (const command of [
       "git log --grep worktree",
       "git commit -m 'git worktree add'",
+      'git commit -m "feat: x\n\ngit worktree rules load now"',
       "echo git worktree",
       "cat <<EOF\ngit worktree add x\nEOF",
       "cd /tmp && git worktree list",

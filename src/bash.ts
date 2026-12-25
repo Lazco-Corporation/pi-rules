@@ -290,10 +290,36 @@ function withoutHeredocBodies(command: string): string {
   return output.join("\n");
 }
 
-/** Lines of the command, with `\` line continuations joined. */
+/**
+ * Lines of the command, with `\` line continuations joined.
+ * A newline inside quotes does not end a line, so the later lines of a quoted message are not read as commands.
+ */
 function logicalLines(command: string): string[] {
-  return command
-    .replace(/\\\n/g, " ")
-    .split("\n")
-    .filter((line) => line.trim().length > 0);
+  const text = command.replace(/\\\n/g, " ");
+  const lines: string[] = [];
+  let lineStart = 0;
+  let quote: "'" | '"' | "$'" | undefined;
+  let inComment = false;
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (char === "\n" && quote === undefined) {
+      lines.push(text.slice(lineStart, index));
+      lineStart = index + 1;
+      inComment = false;
+    } else if (inComment) {
+      // A quote character in a comment opens nothing.
+    } else if (quote === undefined) {
+      if (char === "\\") index++;
+      // shell-quote starts a comment at each unquoted `#`, also inside a word.
+      else if (char === "#") inComment = true;
+      else if (char === "'") quote = text[index - 1] === "$" ? "$'" : "'";
+      else if (char === '"') quote = '"';
+    } else if (char === "\\" && quote !== "'") {
+      index++;
+    } else if (char === quote.at(-1)) {
+      quote = undefined;
+    }
+  }
+  lines.push(text.slice(lineStart));
+  return lines.filter((line) => line.trim().length > 0);
 }
