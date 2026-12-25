@@ -115,8 +115,10 @@ The rule loads when a `bash` call runs a command that starts with these words.
 - Options before a word do not count, so `git -C ../shop worktree add` matches `git worktree`.
   pi-rules does not know which options of a tool take a value, so it reads the word after an option as the value of that option.
   `git --no-pager log worktree` then also matches `git worktree`, and the rule loads once without need.
-- Write the command and its subcommands.
-  An option in `commands`, such as `git push --force`, matches only before the other arguments: `git push --force origin` matches, and `git push origin --force` does not.
+- The directory of a command does not count, so `/usr/bin/git worktree list` matches `git worktree`.
+  A pattern with a directory, such as `./scripts/deploy.sh`, needs the same path in the command.
+- Write the command and its subcommands, without options.
+  A pattern with an option, such as `git push --force`, matches `git push --force origin` and does not match `git push origin --force`.
 - Each command in a list, a pipe, a loop, a condition, a subshell, `$(…)`, or `<(…)` is checked.
 - With the default `timing: before`, the call stops until the rule loads, and the agent tries again. With [`timing: after`](#timing), it runs first.
   pi-rules does not know which commands only read, so `git worktree list` stops too.

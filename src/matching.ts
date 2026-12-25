@@ -74,7 +74,8 @@ export function matchingCommand(rule: Rule, command: BashCommand): string | unde
  * A rule that loads for `git --no-pager log commit` costs one pause. A rule that does not load for `<tool> --profile <name> <command>` is a miss that nobody sees.
  */
 function startsWithCommand(words: string[], pattern: string[]): boolean {
-  if (path.basename(words[0] ?? "") !== pattern[0]) return false;
+  // `deploy.sh` matches the command in any directory. `./scripts/deploy.sh` needs the same path.
+  if (words[0] !== pattern[0] && path.basename(words[0] ?? "") !== pattern[0]) return false;
   const isOption = (word: string | undefined): word is string => word?.startsWith("-") === true;
   let index = 1;
   for (const expected of pattern.slice(1)) {

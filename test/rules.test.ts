@@ -1039,6 +1039,7 @@ test("a command rule loads for its command and never for a file", async () => {
     await writeRule(cwd, ".pi/rules/worktree.md", '---\ncommands: "git worktree"\n---\nUse .worktrees/');
     await writeRule(cwd, ".pi/rules/pr.md", '---\ncommands: ["gh pr create"]\ntiming: after\n---\nOpen against main');
     await writeRule(cwd, ".pi/rules/force.md", '---\ncommands: "git push --force"\ntiming: after\n---\nAsk first');
+    await writeRule(cwd, ".pi/rules/deploy.md", '---\ncommands: ["./scripts/deploy.sh", "release.sh"]\ntiming: after\n---\nDeploy from main');
     const bash = (command: string) => ({ type: "tool_call", toolName: "bash", toolCallId: "bash-1", input: { command } });
     const loads = async (command: string): Promise<{ blocked: boolean; sources: string[] }> => {
       const fake = createFakePi();
@@ -1077,6 +1078,12 @@ test("a command rule loads for its command and never for a file", async () => {
 
     // An option can take the next word as its value, so the word after an option never stops the match.
     assert.deepEqual(await loads("git --no-pager log worktree"), worktree);
+
+    // A pattern with a directory needs the same path. A pattern without one matches the command in any directory.
+    const deploy = { blocked: false, sources: [".pi/rules/deploy.md"] };
+    assert.deepEqual(await loads("./scripts/deploy.sh prod"), deploy);
+    assert.deepEqual(await loads("cd scripts && ./release.sh minor"), deploy);
+    assert.deepEqual(await loads("./other/deploy.sh prod"), none);
 
     // An option in a pattern matches only before the other arguments.
     assert.deepEqual(await loads("sudo git push -q --force origin"), { blocked: false, sources: [".pi/rules/force.md"] });
