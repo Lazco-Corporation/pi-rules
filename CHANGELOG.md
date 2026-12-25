@@ -11,6 +11,11 @@ Releases up to 0.6.0 are from the original package `@tigorhutasuhut/pi-rules`.
 - A rule with `commands` frontmatter, such as `commands: "git worktree"`, loads when the agent runs a matching `bash` command.
   With the default `timing: before`, the command stops until the rule loads. With `timing: after`, it runs first.
 
+### Fixed
+
+- A `bash` command inside a loop, a condition, a group, or `<(…)` now counts for `paths` rules too.
+  For example, `if <test>; then cp a.ts b.ts; fi` loads the rules for `b.ts` before it runs.
+
 ## [0.12.1] - 2026-11-19
 
 ### Docs

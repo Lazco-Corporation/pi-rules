@@ -58,6 +58,9 @@ test("finds the files that a command writes", async () => {
       ["sed -l 80 -i 's/a/b/' a.ts", ["a.ts"]],
       ["touch '[a].md' -- -out", ["[a].md", "-out"]],
       ["constructor -x > ok.txt", ["ok.txt"]],
+      ["if true; then cp a.ts b.ts; fi", ["b.ts"]],
+      ["for f in a.ts; do touch loop.txt; done", ["loop.txt"]],
+      ["cp $(echo a.ts) dir/copy.ts", ["dir/copy.ts"]],
     ];
     for (const [command, writes] of cases) {
       assert.deepEqual((await targets(command, cwd, home)).writes, writes, command);

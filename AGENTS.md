@@ -1,7 +1,7 @@
 # AGENTS.md
 
 `@lazco/pi-rules` is a pi extension that loads Markdown rules into the agent context.
-A rule without `paths` loads before the first model call.
+A rule without `paths`, `commands`, and `events` loads before the first model call.
 A rule with `paths` loads when the agent reads or changes a matching file.
 A rule with `commands` loads when the agent runs a matching `bash` command.
 It is a fork of `tigorlazuardi/pi-rules`.

@@ -112,13 +112,19 @@ Put every worktree in `.worktrees/`.
 
 The rule loads when a `bash` call runs a command that starts with these words.
 
-- Options between the words do not count, so `git -C ../shop worktree add` matches `git worktree`.
-- Each command in a list, a pipe, a loop, or a subshell is checked. Text in quotes and in a heredoc is not a command.
+- Options before a word do not count, so `git -C ../shop worktree add` matches `git worktree`.
+  pi-rules knows which options of `git`, `gh`, `kubectl`, `docker`, `npm`, `pnpm`, and `bun` take a separate value. For another tool, an option such as `--dir <path>` stops the match, and `--dir=<path>` does not.
+- Each command in a list, a pipe, a loop, a condition, a subshell, `$(…)`, or `<(…)` is checked.
 - With the default `timing: before`, the call stops until the rule loads, and the agent tries again. With [`timing: after`](#timing), it runs first.
-- A rule with both `paths` and `commands` loads for either one.
+- A rule with `commands` and `paths` or `events` loads for either one: a matching command, or a file tool call that `paths` and `events` match.
 - A project rule matches only a command that runs in the project where you started pi.
 
-A rule tells the agent what to do. It does not enforce it: a command inside a script does not load the rule.
+A rule tells the agent what to do. It does not enforce it.
+These commands do not load the rule, and pi-rules shows no warning:
+
+- a command inside a script that the agent runs,
+- a command inside quotes, such as `bash -c "git worktree list"` or `"$(git worktree list)"`, inside backticks, or in a heredoc,
+- each command of a call that `shell-quote` cannot parse, such as one with `${}`.
 
 ### Shell commands
 
@@ -177,7 +183,7 @@ A file without frontmatter is a rule for every session.
 | `commands` | a command prefix or a list of them | The rule loads only for matching `bash` commands. See [Rules for some commands](#rules-for-some-commands). |
 | `events` | `tool_call: <tool>` or a list of tools | The rule loads only for these tools: `read`, `edit`, `write`. |
 | `skills` | a skill name or a list of names | These skills load with the rule. |
-| `timing` | `before` (default) or `after` | `after` lets an edit or a write run first, and the rule loads after it. Only for a rule with `paths`, `commands`, or `events`. See [Timing](#timing). |
+| `timing` | `before` (default) or `after` | `after` lets an edit, a write, or a matching `bash` command run first, and the rule loads after it. Only for a rule with `paths`, `commands`, or `events`. See [Timing](#timing). |
 
 Globs use `/` and match dotfiles.
 How a glob matches depends on the directory of the rule:

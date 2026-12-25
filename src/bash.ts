@@ -34,8 +34,8 @@ const WRAPPERS = new Map<string, string[]>([
   ["time", ["-f", "-o", "--format", "--output"]],
   ["rtk", []],
 ]);
-/** Words that can stand before a command in a loop, a condition, or a group. */
-const SHELL_KEYWORDS = new Set(["if", "then", "elif", "else", "while", "until", "do", "!", "{"]);
+/** Words of a loop, a condition, or a group that are not a command. A command can follow the opening ones. */
+const SHELL_KEYWORDS = new Set(["if", "then", "elif", "else", "fi", "while", "until", "do", "done", "esac", "!", "{", "}"]);
 // Marks a word that shell-quote parsed as an unquoted glob, so it never counts as a literal path.
 const GLOB_MARK = "\u0000";
 
@@ -65,7 +65,8 @@ export async function extractBashTargets(command: string, cwd: string, home = os
   const writes = new Map<string, ToolTarget>();
   const readCandidates: Array<{ word: string; base: string }> = [];
   let directory = cwd;
-  const subshellDirectories: string[] = [];
+  // The words before a `$(` or a `<(` belong to a command that goes on after the `)`.
+  const subshells: Array<{ directory: string; outerWords: string[] }> = [];
   let words: string[] = [];
 
   const addWrite = (word: string, base: string) => {
@@ -105,13 +106,18 @@ export async function extractBashTargets(command: string, cwd: string, home = os
       continue;
     }
     const next = tokens[index + 1];
-    if (token.op === "(") {
-      await finishCommand();
-      subshellDirectories.push(directory);
+    if (token.op === "(" || token.op === "<(") {
+      const isSubstitution = token.op === "<(" || words.at(-1)?.endsWith("$") === true;
+      const outerWords = isSubstitution ? words : [];
+      if (isSubstitution) words = [];
+      else await finishCommand();
+      subshells.push({ directory, outerWords });
     } else if (token.op === ")") {
       await finishCommand();
+      const subshell = subshells.pop();
       // A `cd` inside a subshell does not move the commands after it.
-      directory = subshellDirectories.pop() ?? directory;
+      directory = subshell?.directory ?? directory;
+      words = subshell?.outerWords ?? [];
     } else if (COMMAND_SEPARATORS.has(token.op)) {
       await finishCommand();
     } else if (WRITE_REDIRECTS.has(token.op) && typeof next === "string") {
