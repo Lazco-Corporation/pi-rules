@@ -4,7 +4,16 @@ import path from "node:path";
 import { parse, type ParseEntry } from "shell-quote";
 import { resolveTarget, type ToolTarget } from "./matching.ts";
 
+/** One simple command, without variable assignments, wrappers such as `sudo`, and shell keywords. */
+export interface BashCommand {
+  words: string[];
+  /** The directory that the command runs in, after each `cd` before it. */
+  directory: string;
+}
+
 export interface BashTargets {
+  /** The simple commands, in order. */
+  commands: BashCommand[];
   /** Files that the command changes. */
   writes: ToolTarget[];
   /** Existing files that the command names and does not change. */
@@ -25,6 +34,8 @@ const WRAPPERS = new Map<string, string[]>([
   ["time", ["-f", "-o", "--format", "--output"]],
   ["rtk", []],
 ]);
+/** Words that can stand before a command in a loop, a condition, or a group. */
+const SHELL_KEYWORDS = new Set(["if", "then", "elif", "else", "while", "until", "do", "!", "{"]);
 // Marks a word that shell-quote parsed as an unquoted glob, so it never counts as a literal path.
 const GLOB_MARK = "\u0000";
 
@@ -33,7 +44,7 @@ const INSTALL_VALUE_OPTIONS = [...COPY_VALUE_OPTIONS, "-m", "-o", "-g", "--mode"
 const TOUCH_VALUE_OPTIONS = ["-r", "-d", "-t", "--reference", "--date"];
 
 /**
- * Find the files that a bash command changes or reads, without running it.
+ * Find the simple commands in a bash command, and the files that it changes or reads, without running it.
  * Write detection covers only explicit forms: redirections, `tee`, `touch`, `sed -i`, `perl -i`, `cp`, `mv`, and `install`.
  * A miss is better than a false write, because a write can pause the whole command.
  * Code inside a heredoc, or in a script that the command runs, is not read.
@@ -46,10 +57,11 @@ export async function extractBashTargets(command: string, cwd: string, home = os
       tokens.push(...parse(line, (name) => process.env[name] ?? `$${name}`), { op: ";" });
     } catch {
       // shell-quote rejects some expansions, such as `${}`. The command then counts as unknown.
-      return { writes: [], reads: [] };
+      return { commands: [], writes: [], reads: [] };
     }
   }
 
+  const commands: BashCommand[] = [];
   const writes = new Map<string, ToolTarget>();
   const readCandidates: Array<{ word: string; base: string }> = [];
   let directory = cwd;
@@ -66,6 +78,7 @@ export async function extractBashTargets(command: string, cwd: string, home = os
     const [name, ...args] = withoutWrappers(words);
     words = [];
     if (name === undefined) return;
+    commands.push({ words: [name, ...args], directory });
     if (name === "cd") {
       const destination = args.find((arg) => !arg.startsWith("-"));
       if (args.length === 0) directory = home;
@@ -123,7 +136,7 @@ export async function extractBashTargets(command: string, cwd: string, home = os
     if (writes.has(target.absolutePath) || reads.has(target.absolutePath)) continue;
     if (await isFile(target.absolutePath)) reads.set(target.absolutePath, target);
   }
-  return { writes: [...writes.values()], reads: [...reads.values()] };
+  return { commands, writes: [...writes.values()], reads: [...reads.values()] };
 }
 
 /** The files that one simple command changes, and the other arguments that can name files that it reads. */
@@ -212,12 +225,12 @@ async function copyDestinations(args: string[], valueOptions: string[], director
   return known(sources).map((source) => path.posix.join(destination, path.posix.basename(source)));
 }
 
-/** Drop variable assignments and commands such as `sudo -u root`, to reach the command that runs. */
+/** Drop shell keywords, variable assignments, and commands such as `sudo -u root`, to reach the command that runs. */
 function withoutWrappers(words: string[]): string[] {
   let index = 0;
   while (index < words.length) {
     const word = words[index] ?? "";
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) {
+    if (SHELL_KEYWORDS.has(word) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) {
       index++;
       continue;
     }

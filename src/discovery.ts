@@ -177,6 +177,10 @@ export async function parseRuleFile(sourcePath: string, sourceLabel: string, sco
   if (paths && "reason" in paths) {
     return { diagnostic: { sourceLabel, reason: paths.reason } };
   }
+  const commands = normalizeStringList(record.commands, "commands", "command");
+  if (commands && "reason" in commands) {
+    return { diagnostic: { sourceLabel, reason: commands.reason } };
+  }
   const events = normalizeRuleEvents(record.events);
   if (events && "reason" in events) {
     return { diagnostic: { sourceLabel, reason: events.reason } };
@@ -193,6 +197,7 @@ export async function parseRuleFile(sourcePath: string, sourceLabel: string, sco
   const body = content.slice(frontmatter[0].length);
   const rule: Rule = { id: sourcePath, sourcePath, sourceLabel, scope, body, hash: hashContent(content) };
   if (paths) rule.paths = paths;
+  if (commands) rule.commands = commands;
   if (events) rule.events = events;
   if (skills) rule.skills = skills;
   if (timing) rule.timing = timing;

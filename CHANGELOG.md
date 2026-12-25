@@ -4,6 +4,13 @@ All releases of `@lazco/pi-rules` are in this file.
 The newest release is at the top.
 Releases up to 0.6.0 are from the original package `@tigorhutasuhut/pi-rules`.
 
+## [0.13.0] - 2026-12-25
+
+### Added
+
+- A rule with `commands` frontmatter, such as `commands: "git worktree"`, loads when the agent runs a matching `bash` command.
+  With the default `timing: before`, the command stops until the rule loads. With `timing: after`, it runs first.
+
 ## [0.12.1] - 2026-11-19
 
 ### Docs
@@ -86,6 +93,7 @@ Releases up to 0.6.0 are from the original package `@tigorhutasuhut/pi-rules`.
 - Commit nudges and the `nudges` field in `rules.json`.
 - The `pi-rules:config` event and the `emitPiRulesConfig` export.
 
+[0.13.0]: https://github.com/Lazco-Corporation/pi-rules/compare/v0.12.1...v0.13.0
 [0.12.1]: https://github.com/Lazco-Corporation/pi-rules/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/Lazco-Corporation/pi-rules/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/Lazco-Corporation/pi-rules/compare/v0.10.0...v0.11.0

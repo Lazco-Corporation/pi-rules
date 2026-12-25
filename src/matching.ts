@@ -2,9 +2,21 @@ import os from "node:os";
 import path from "node:path";
 import picomatch from "picomatch";
 import type { ToolCallEvent } from "@earendil-works/pi-coding-agent";
+import type { BashCommand } from "./bash.ts";
 import type { Rule, RuleToolName } from "./types.ts";
 
 const FILE_TOOLS = new Set(["read", "edit", "write"]);
+
+/** Options that take the next word as their value and can stand before a subcommand. */
+const VALUE_OPTIONS_BEFORE_SUBCOMMAND = new Map<string, Set<string>>([
+  ["git", new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"])],
+  ["gh", new Set(["-R", "--repo"])],
+  ["kubectl", new Set(["-n", "--namespace", "--context", "--kubeconfig", "--cluster", "--user", "-s", "--server"])],
+  ["docker", new Set(["-H", "--host", "--context", "-c", "--config", "-l", "--log-level"])],
+  ["npm", new Set(["--prefix", "-C", "-w", "--workspace"])],
+  ["pnpm", new Set(["--dir", "-C", "--filter", "-F"])],
+  ["bun", new Set(["--cwd", "--filter", "-F"])],
+]);
 
 /** A file that a tool call reads or changes. */
 export interface ToolTarget {
@@ -50,6 +62,35 @@ export function ruleAppliesToTarget(rule: Rule, target: ToolTarget, home = os.ho
   }
   if (!rule.paths) return true;
   return rule.paths.some((pattern) => userPatternMatches(normalizePattern(pattern), target, home));
+}
+
+/** A rule with only `commands` waits for a command, so a file never loads it. */
+export function hasFileTrigger(rule: Rule): boolean {
+  return rule.commands === undefined || rule.paths !== undefined || rule.events !== undefined;
+}
+
+/** The first `commands` entry of the rule that the command matches. A project rule needs a command that runs in its project. */
+export function matchingCommand(rule: Rule, command: BashCommand): string | undefined {
+  if (!rule.commands) return undefined;
+  if (rule.projectRoot !== undefined) {
+    const directory = path.resolve(command.directory);
+    if (directory !== path.resolve(rule.projectRoot) && pathInside(rule.projectRoot, directory) === undefined) return undefined;
+  }
+  return rule.commands.find((pattern) => startsWithCommand(command.words, pattern.split(/\s+/)));
+}
+
+/** True when the command starts with the words of the pattern. Options between them do not count, so `git -C dir commit` starts with `git commit`. */
+function startsWithCommand(words: string[], pattern: string[]): boolean {
+  const name = path.basename(words[0] ?? "");
+  if (name !== pattern[0]) return false;
+  const valueOptions = VALUE_OPTIONS_BEFORE_SUBCOMMAND.get(name);
+  let index = 1;
+  for (const expected of pattern.slice(1)) {
+    while (words[index] !== expected && words[index]?.startsWith("-")) index += valueOptions?.has(words[index] ?? "") ? 2 : 1;
+    if (words[index] !== expected) return false;
+    index++;
+  }
+  return true;
 }
 
 export function ruleMatchesToolCallEvent(rule: Rule, toolName: string): boolean {
