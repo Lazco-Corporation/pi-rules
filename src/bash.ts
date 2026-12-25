@@ -298,26 +298,48 @@ function logicalLines(command: string): string[] {
   const text = command.replace(/\\\n/g, " ");
   const lines: string[] = [];
   let lineStart = 0;
-  let quote: "'" | '"' | "$'" | undefined;
-  let inComment = false;
+  // The open `"`, `(`, and backticks, innermost last. A substitution in a quote starts new quoting, as in `"$(tr -d '"')"`.
+  const open: string[] = [];
+  const endAt = (found: number) => (found === -1 ? text.length : found);
   for (let index = 0; index < text.length; index++) {
     const char = text[index];
-    if (char === "\n" && quote === undefined) {
+    const next = text[index + 1];
+    const inQuote = open.at(-1) === '"';
+    if (char === "\\") {
+      index++;
+    } else if (char === "`") {
+      if (open.at(-1) === "`") open.pop();
+      else open.push("`");
+    } else if (char === "$" && next === "(") {
+      open.push("(");
+      index++;
+    } else if (char === '"') {
+      if (inQuote) open.pop();
+      else open.push('"');
+    } else if (inQuote) {
+      // Each other character in a quote is text.
+    } else if (char === "\n") {
+      // A line of a subshell or a function is a command. A line of a quote is text, also in a substitution of that quote.
+      if (open.includes('"')) continue;
       lines.push(text.slice(lineStart, index));
       lineStart = index + 1;
-      inComment = false;
-    } else if (inComment) {
-      // A quote character in a comment opens nothing.
-    } else if (quote === undefined) {
-      if (char === "\\") index++;
-      // shell-quote starts a comment at each unquoted `#`, also inside a word.
-      else if (char === "#") inComment = true;
-      else if (char === "'") quote = text[index - 1] === "$" ? "$'" : "'";
-      else if (char === '"') quote = '"';
-    } else if (char === "\\" && quote !== "'") {
+    } else if (char === "'") {
+      index = endAt(text.indexOf("'", index + 1));
+    } else if (char === "$" && next === "'") {
+      // In `$'…'`, a backslash escapes the next character.
+      index += 2;
+      while (index < text.length && text[index] !== "'") index += text[index] === "\\" ? 2 : 1;
+    } else if (char === "$" && next === "{") {
+      index = endAt(text.indexOf("}", index));
+    } else if (char === "$" && next === "#") {
       index++;
-    } else if (char === quote.at(-1)) {
-      quote = undefined;
+    } else if (char === "#") {
+      // shell-quote starts a comment at each other unquoted `#`, also inside a word. A quote character in a comment opens nothing.
+      index = endAt(text.indexOf("\n", index)) - 1;
+    } else if (char === "(") {
+      open.push("(");
+    } else if (char === ")" && open.at(-1) === "(") {
+      open.pop();
     }
   }
   lines.push(text.slice(lineStart));

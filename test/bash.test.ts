@@ -64,6 +64,11 @@ test("finds the files that a command writes", async () => {
       ['echo "one\ntwo" > out.txt', ["out.txt"]],
       ["ls # don't count this quote\ntouch new.md", ["new.md"]],
       ["echo $'it\\'s\nfine'\ntouch new.md", ["new.md"]],
+      ["echo \\$'a\\'\ntouch new.md", ["new.md"]],
+      ['VERSION="$(jq .version package.json | tr -d \'"\')"\ncp a.ts b.ts', ["b.ts"]],
+      ['echo "$(printf "it\'s")"\ntouch new.md', ["new.md"]],
+      ['echo "`printf "it\'s"`"\ntouch new.md', ["new.md"]],
+      ["(\n  cd sub\n  touch gen.ts\n)", ["sub/gen.ts"]],
     ];
     for (const [command, writes] of cases) {
       assert.deepEqual((await targets(command, cwd, home)).writes, writes, command);
@@ -78,6 +83,7 @@ test("does not count text, file descriptors, or heredoc code as writes", async (
       'git commit -m "fix > x"',
       'git commit -m "fix\n\ncp a.ts b.ts"',
       "git commit -m 'fix\necho x > out.txt'",
+      'if [ ${#files[@]} -gt 0 ]; then git commit -m "fix\n\ncp a.ts b.ts"; fi',
       "sed -n 1,5p a.ts",
       "python3 - <<'PY'\nopen('a.ts', 'w').write('x')\nPY",
       "cat <<< 'a > b'",
