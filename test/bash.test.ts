@@ -98,6 +98,10 @@ test("finds the files that a command writes", async () => {
       ["echo a#b; touch new.md", ["new.md"]],
       ["curl -s https://example.com/page#top && touch new.md", ["new.md"]],
       ["echo $(date)#c `date`#c $$#c; touch new.md", ["new.md"]],
+      // In `[[ … ]]`, a `(` or a `|` belongs to the pattern, so a `#` after it starts no comment.
+      ["[[ $l =~ ^(#|$) ]] && cat <<EOF\nit's\nEOF\ntouch new.md", ["new.md"]],
+      ["[[ $l =~ ^(a|#b)$ ]] || touch new.md", ["new.md"]],
+      ["[[ -f a.ts ]] # it's a comment; touch gone.md\ntouch new.md", ["new.md"]],
       // A `\\` at the end of a line joins the next line with no space, so a `#` there can be inside a word.
       ["echo foo\\\n#bar; touch new.md", ["new.md"]],
       ["echo foo \\\n# it's a comment; touch gone.md\ntouch new.md", ["new.md"]],

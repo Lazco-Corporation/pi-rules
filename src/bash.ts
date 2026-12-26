@@ -304,11 +304,12 @@ function logicalLines(command: string): string[] {
   };
   // The character before `index` in the line, where each `\` + newline is gone.
   const previous = (index: number) => (index > pendingFrom ? command[index - 1] : line.at(-1));
-  // The open `"`, `$(`, `(`, `((`, `$[`, `[`, `${`, and backticks, innermost last. A substitution in a quote starts new quoting, as in `"$(tr -d '"')"`.
+  // The open `"`, `$(`, `(`, `((`, `$[`, `[`, `[[`, `${`, and backticks, innermost last. A substitution in a quote starts new quoting, as in `"$(tr -d '"')"`.
   const open: string[] = [];
   const startsWord = (index: number): boolean => {
     const before = previous(index);
-    return before === undefined || WORD_BREAKS.includes(before);
+    // In `[[ … ]]`, a `(` or a `|` belongs to the pattern, so only white space ends a word there.
+    return before === undefined || (open.includes("[[") ? " \t\n" : WORD_BREAKS).includes(before);
   };
   const endAt = (found: number) => (found === -1 ? command.length : found);
   // bash reads `((` as arithmetic only when a `)` follows the `)` that closes the second `(`. If not, the `((` opens two subshells.
@@ -408,6 +409,13 @@ function logicalLines(command: string): string[] {
       open.push("[");
     } else if (char === "]" && (open.at(-1) === "$[" || open.at(-1) === "[")) {
       open.pop();
+    } else if (char === "[" && next === "[" && startsWord(index) && /\s/.test(command[index + 2] ?? "")) {
+      open.push("[[");
+      index++;
+    } else if (char === "]" && next === "]" && open.includes("[[") && /\s/.test(previous(index) ?? "")) {
+      // A pattern can hold a `(` with no `)`, so `]]` also closes what is open inside.
+      open.length = open.lastIndexOf("[[");
+      index++;
     } else if (char === "(") {
       index = openParenthesis(index, "(");
     } else if (char === ")" && (open.at(-1) === "(" || open.at(-1) === "$(")) {
