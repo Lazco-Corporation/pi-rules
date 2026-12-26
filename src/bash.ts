@@ -302,7 +302,7 @@ function logicalLines(command: string): string[] {
     line += command.slice(pendingFrom, end) + joint;
     pendingFrom = resumeAt;
   };
-  // The open `"`, `$(`, `(`, `((`, `${`, and backticks, innermost last. A substitution in a quote starts new quoting, as in `"$(tr -d '"')"`.
+  // The open `"`, `$(`, `(`, `((`, `$[`, `[`, `${`, and backticks, innermost last. A substitution in a quote starts new quoting, as in `"$(tr -d '"')"`.
   const open: string[] = [];
   const endAt = (found: number) => (found === -1 ? command.length : found);
   // bash reads `((` as arithmetic only when a `)` follows the `)` that closes the second `(`. If not, the `((` opens two subshells.
@@ -325,8 +325,9 @@ function logicalLines(command: string): string[] {
     open.push(isArithmetic ? "((" : frame);
     return isArithmetic ? at + 1 : at;
   };
-  // `<<` is a shift in arithmetic, and a heredoc again in a command substitution inside that arithmetic.
-  const inArithmetic = () => open.lastIndexOf("((") > Math.max(open.lastIndexOf("$("), open.lastIndexOf("`"));
+  // `<<` is a shift in `((…))` and `$[…]` arithmetic, and a heredoc again in a command substitution inside that arithmetic.
+  const inArithmetic = () =>
+    Math.max(open.lastIndexOf("(("), open.lastIndexOf("$[")) > Math.max(open.lastIndexOf("$("), open.lastIndexOf("`"));
   // The heredocs of the current line. Their bodies start after the next newline.
   const heredocs: Heredoc[] = [];
   // The position after a `$(…)` or after a pair of backticks. A `#` there goes on with the word.
@@ -393,6 +394,13 @@ function logicalLines(command: string): string[] {
       const match = isHereString || inArithmetic() ? null : HEREDOC_START.exec(command);
       if (match) heredocs.push({ word: withoutQuotes(match[2] ?? ""), stripTabs: match[1] === "-" });
       index += match ? match[0].length - 1 : isHereString ? 2 : 1;
+    } else if (char === "$" && next === "[") {
+      open.push("$[");
+      index++;
+    } else if (char === "[" && (open.at(-1) === "$[" || open.at(-1) === "[")) {
+      open.push("[");
+    } else if (char === "]" && (open.at(-1) === "$[" || open.at(-1) === "[")) {
+      open.pop();
     } else if (char === "(") {
       index = openParenthesis(index, "(");
     } else if (char === ")" && (open.at(-1) === "(" || open.at(-1) === "$(")) {
