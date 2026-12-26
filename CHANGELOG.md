@@ -22,7 +22,8 @@ Releases up to 0.6.0 are from the original package `@tigorhutasuhut/pi-rules`.
 - The commands after a `#` inside a word, such as a URL that ends in `#top`, now count.
   Before, such a `#` was read as the start of a comment.
 - `sed -i '' '<script>' <file>` no longer counts the script as a changed file.
-- A `\` at the end of a line joins the next line with no space, as in bash. `touch new\` and `.md` on the next line now count as a change to `new.md`.
+- A `\` at the end of a line joins the next line with no space, as in bash.
+  `touch new\` with `.md` on the next line now counts as a change to `new.md`.
 
 ## [0.12.1] - 2026-11-19
 
