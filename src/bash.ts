@@ -283,8 +283,8 @@ interface Heredoc {
 
 /** A heredoc operator with its delimiter, such as `<<-'EOF'`, `<<\EOF`, or `<<E"OF"`. */
 const HEREDOC_START = /<<(-?)[ \t]*((?:'[^']*'|"[^"]*"|\\.|[^\s'"\\<>|;&()])+)/y;
-// Each `((` is checked up to its end. The limit keeps a call with many `((` that never end fast.
-const MAX_ARITHMETIC_LENGTH = 1000;
+// A `((` that never ends is read to the end of the call. The limit keeps a call with many of them fast.
+const MAX_UNCLOSED_ARITHMETIC = 100;
 /** A `#` at the start, or after one of these characters, starts a comment. */
 const WORD_BREAKS = " \t\n;&|()<>`";
 
@@ -306,16 +306,18 @@ function logicalLines(command: string): string[] {
   const open: string[] = [];
   const endAt = (found: number) => (found === -1 ? command.length : found);
   // bash reads `((` as arithmetic only when a `)` follows the `)` that closes the second `(`. If not, the `((` opens two subshells.
+  let unclosed = 0;
   const closesAsArithmetic = (at: number): boolean => {
+    if (unclosed >= MAX_UNCLOSED_ARITHMETIC) return false;
     let depth = 1;
-    const end = Math.min(command.length, at + MAX_ARITHMETIC_LENGTH);
-    for (let index = at + 2; index < end; index++) {
+    for (let index = at + 2; index < command.length; index++) {
       const char = command[index];
       if (char === "\\") index++;
       else if (char === "'" || char === '"') index = endAt(command.indexOf(char, index + 1));
       else if (char === "(") depth++;
       else if (char === ")" && --depth === 0) return command[index + 1] === ")";
     }
+    unclosed++;
     return false;
   };
   const openParenthesis = (at: number, frame: "(" | "$("): number => {
