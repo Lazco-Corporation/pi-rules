@@ -13,7 +13,7 @@ Releases up to 0.6.0 are from the original package `@tigorhutasuhut/pi-rules`.
 
 ### Fixed
 
-- A file in a git worktree of the working project no longer loads a second copy of each project rule.
+- A file in a git worktree no longer loads a second copy of each rule of its project.
   A rule that the branch of the worktree changed still loads.
 - A `bash` command inside a loop, a condition, a group, or `<(…)` now counts for `paths` rules too.
   For example, `if <test>; then cp a.ts b.ts; fi` loads the rules for `b.ts` before it runs.

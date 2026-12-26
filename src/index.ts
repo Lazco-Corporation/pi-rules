@@ -206,6 +206,16 @@ export function makeExtension(options: { otherProjects?: () => OtherProjects } =
         pendingRules.set(rule.id, pending);
       };
 
+      // A worktree holds a copy of each rule file of its project, under another path. The model gets each text once.
+      const withoutCopy = (candidate: Rule): Rule | undefined => {
+        if (rules.includes(candidate)) return candidate;
+        const hasSameText = (rule: Rule) => rule.hash === candidate.hash;
+        // A rule of this session, or a rule that waits for the end of this turn, stands in for the copy. So a change still pauses until the text loads.
+        const standIn = rules.find(hasSameText) ?? [...pendingRules.values()].map((pending) => pending.rule).find(hasSameText);
+        if (standIn) return standIn;
+        return [...state.rules.values()].some((injected) => injected.hash === candidate.hash) ? undefined : candidate;
+      };
+
       for (const rule of rules) {
         if (state.rules.has(rule.id)) continue;
         for (const command of commands) {
@@ -224,9 +234,8 @@ export function makeExtension(options: { otherProjects?: () => OtherProjects } =
         for (const candidate of [...rules, ...other.rules]) {
           if (!hasFileTrigger(candidate) || !ruleAppliesToTarget(candidate, target)) continue;
           if (!accessMatchesEvents(candidate, access)) continue;
-          // A worktree of the working project holds a copy of each rule file. A rule of this session with the same content stands in for a copy, so the model gets the text once.
-          const rule = rules.includes(candidate) ? candidate : (rules.find((own) => own.hash === candidate.hash) ?? candidate);
-          if (state.rules.has(rule.id)) continue;
+          const rule = withoutCopy(candidate);
+          if (!rule || state.rules.has(rule.id)) continue;
           if (access !== "read" && rule.timing !== "after") shouldBlock = true;
           // Show the file for a scoped rule, and for any rule of another project.
           const showTarget = isScoped(rule) || !rules.includes(rule);
