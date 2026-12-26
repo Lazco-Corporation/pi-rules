@@ -1062,6 +1062,7 @@ test("a command rule loads for its command and never for a file", async () => {
       "echo hi | cat; (git worktree list)",
       "count=$(git worktree list | wc -l)",
       "diff <(git worktree list) a.txt",
+      'echo "x << y"\ngit worktree list',
     ]) assert.deepEqual(await loads(command), worktree, command);
     for (const command of [
       "git log --grep worktree",

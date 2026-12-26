@@ -17,6 +17,8 @@ Releases up to 0.6.0 are from the original package `@tigorhutasuhut/pi-rules`.
   For example, `if <test>; then cp a.ts b.ts; fi` loads the rules for `b.ts` before it runs.
 - A later line of a quoted text, such as the body of a commit message, no longer counts as a command.
   Before, a body line such as `cp a.ts b.ts` paused the commit to load the rules for `b.ts`.
+- The commands after a `<<` in quotes, in a comment, or in arithmetic now count.
+  Before, such a `<<` was read as the start of a heredoc, and each later line of the call was dropped.
 
 ## [0.12.1] - 2026-11-19
 

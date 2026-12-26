@@ -71,6 +71,17 @@ test("finds the files that a command writes", async () => {
       ["(\n  cd sub\n  touch gen.ts\n)", ["sub/gen.ts"]],
       ['echo ${x:-"}"}\ntouch new.md', ["new.md"]],
       ["echo ${x:-'}'} ${#x}\ntouch new.md", ["new.md"]],
+      // `<<` in quotes, in a comment, or in arithmetic starts no heredoc.
+      ['echo "docs: x << y\nbody"\ntouch new.md', ["new.md"]],
+      ["echo 'a << b'\ntouch new.md", ["new.md"]],
+      ["# cat <<EOF\ntouch new.md", ["new.md"]],
+      ["echo $(( 1 << 3 )) $((1<<(2+1)))\ntouch new.md", ["new.md"]],
+      ["((n = 1 << 3))\ntouch new.md", ["new.md"]],
+      // The lines after a heredoc count, for each form of its delimiter and each text in its body.
+      ["cat <<\\EOF\n> body.txt\nEOF\ntouch new.md", ["new.md"]],
+      ["cat > notes.md <<'EOF'\nit's one \\\nEOF\ntouch new.md", ["notes.md", "new.md"]],
+      ['gh pr create --body "$(cat <<\'EOF\'\nit\'s "one\nEOF\n)"\ntouch new.md', ["new.md"]],
+      ["(cat <<EOF\n> body.txt\nEOF\n) | wc -l; touch new.md", ["new.md"]],
     ];
     for (const [command, writes] of cases) {
       assert.deepEqual((await targets(command, cwd, home)).writes, writes, command);
