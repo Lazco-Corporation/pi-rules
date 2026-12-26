@@ -283,6 +283,8 @@ interface Heredoc {
 
 /** A heredoc operator with its delimiter, such as `<<-'EOF'`. */
 const HEREDOC_START = /<<(-?)[ \t]*(['"]?)([^\s'"<>|;&()]+)\2/y;
+// Each `((` is checked up to its end. The limit keeps a call with many `((` that never end fast.
+const MAX_ARITHMETIC_LENGTH = 1000;
 /** A `#` at the start, or after one of these characters, starts a comment. */
 const WORD_BREAKS = " \t\n;&|()<>`";
 
@@ -300,16 +302,31 @@ function logicalLines(command: string): string[] {
     line += command.slice(pendingFrom, end) + joint;
     pendingFrom = resumeAt;
   };
-  // The open `"`, `(`, `((`, `${`, and backticks, innermost last. A substitution in a quote starts new quoting, as in `"$(tr -d '"')"`.
+  // The open `"`, `$(`, `(`, `((`, `${`, and backticks, innermost last. A substitution in a quote starts new quoting, as in `"$(tr -d '"')"`.
   const open: string[] = [];
-  const openParenthesis = (at: number): number => {
-    const isArithmetic = command[at + 1] === "(";
-    open.push(isArithmetic ? "((" : "(");
+  const endAt = (found: number) => (found === -1 ? command.length : found);
+  // bash reads `((` as arithmetic only when a `)` follows the `)` that closes the second `(`. If not, the `((` opens two subshells.
+  const closesAsArithmetic = (at: number): boolean => {
+    let depth = 1;
+    const end = Math.min(command.length, at + MAX_ARITHMETIC_LENGTH);
+    for (let index = at + 2; index < end; index++) {
+      const char = command[index];
+      if (char === "\\") index++;
+      else if (char === "'" || char === '"') index = endAt(command.indexOf(char, index + 1));
+      else if (char === "(") depth++;
+      else if (char === ")" && --depth === 0) return command[index + 1] === ")";
+    }
+    return false;
+  };
+  const openParenthesis = (at: number, frame: "(" | "$("): number => {
+    const isArithmetic = command[at + 1] === "(" && closesAsArithmetic(at);
+    open.push(isArithmetic ? "((" : frame);
     return isArithmetic ? at + 1 : at;
   };
+  // `<<` is a shift in arithmetic, and a heredoc again in a command substitution inside that arithmetic.
+  const inArithmetic = () => open.lastIndexOf("((") > Math.max(open.lastIndexOf("$("), open.lastIndexOf("`"));
   // The heredocs of the current line. Their bodies start after the next newline.
   const heredocs: Heredoc[] = [];
-  const endAt = (found: number) => (found === -1 ? command.length : found);
 
   for (let index = 0; index < command.length; index++) {
     const char = command[index];
@@ -322,7 +339,7 @@ function logicalLines(command: string): string[] {
       if (open.at(-1) === "`") open.pop();
       else open.push("`");
     } else if (char === "$" && next === "(") {
-      index = openParenthesis(index + 1);
+      index = openParenthesis(index + 1, "$(");
     } else if (char === '"') {
       if (inQuote) open.pop();
       else open.push('"');
@@ -365,21 +382,16 @@ function logicalLines(command: string): string[] {
     } else if (char === "<" && next === "<") {
       const isHereString = command[index + 2] === "<";
       HEREDOC_START.lastIndex = index;
-      const match = isHereString || open.includes("((") ? null : HEREDOC_START.exec(command);
+      const match = isHereString || inArithmetic() ? null : HEREDOC_START.exec(command);
       if (match) heredocs.push({ word: (match[3] ?? "").replaceAll("\\", ""), stripTabs: match[1] === "-" });
       index += match ? match[0].length - 1 : isHereString ? 2 : 1;
     } else if (char === "(") {
-      index = openParenthesis(index);
-    } else if (char === ")" && open.at(-1) === "(") {
+      index = openParenthesis(index, "(");
+    } else if (char === ")" && (open.at(-1) === "(" || open.at(-1) === "$(")) {
       open.pop();
-    } else if (char === ")" && open.at(-1) === "((") {
-      // `))` ends arithmetic. A single `)` shows that the `((` opened two subshells.
-      if (next === ")") {
-        open.pop();
-        index++;
-      } else {
-        open[open.length - 1] = "(";
-      }
+    } else if (char === ")" && next === ")" && open.at(-1) === "((") {
+      open.pop();
+      index++;
     }
   }
   take(command.length, command.length);

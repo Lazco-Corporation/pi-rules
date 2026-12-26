@@ -80,6 +80,10 @@ test("finds the files that a command writes", async () => {
       ["# cat <<EOF\ntouch new.md", ["new.md"]],
       ["echo $(( 1 << 3 )) $((1<<(2+1)))\ntouch new.md", ["new.md"]],
       ["((n = 1 << 3))\ntouch new.md", ["new.md"]],
+      ["for ((i = 0; i < (n << 1); i++)); do touch loop.txt; done", ["loop.txt"]],
+      // `((` that opens two subshells, and a substitution inside arithmetic, can hold a heredoc.
+      ["((cd sub && cat <<EOF) | wc -l)\nit's\nEOF\ntouch new.md", ["new.md"]],
+      ["(( $(cat <<EOF\n> body.txt\nEOF\n) > 0 ))\ntouch new.md", ["new.md"]],
       // The lines after a heredoc count, for each form of its delimiter and each text in its body.
       ["cat <<\\EOF\n> body.txt\nEOF\ntouch new.md", ["new.md"]],
       ["cat > notes.md <<'EOF'\nit's one \\\nEOF\ntouch new.md", ["notes.md", "new.md"]],
