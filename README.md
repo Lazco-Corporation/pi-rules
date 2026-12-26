@@ -219,6 +219,9 @@ This happens only for a project that pi trusts, because its rules reach the mode
 pi saves trust decisions in `trust.json` in its agent directory, `~/.pi/agent/` unless `PI_CODING_AGENT_DIR` or `PI_CONFIG_DIR` moves it.
 A trusted parent directory also trusts the projects in it.
 
+A rule file with the same content as a rule that the model already has does not load again.
+So a git worktree of a project loads only the rules that its branch changed.
+
 ### Tools
 
 Use `events` to load a rule for some tools only:
