@@ -98,6 +98,11 @@ test("finds the files that a command writes", async () => {
       ["echo a#b; touch new.md", ["new.md"]],
       ["curl -s https://example.com/page#top && touch new.md", ["new.md"]],
       ["echo $(date)#c `date`#c $$#c; touch new.md", ["new.md"]],
+      // A `\\` at the end of a line joins the next line with no space, so a `#` there can be inside a word.
+      ["echo foo\\\n#bar; touch new.md", ["new.md"]],
+      ["echo foo \\\n# it's a comment; touch gone.md\ntouch new.md", ["new.md"]],
+      ["touch new\\\n.md", ["new.md"]],
+      ["cp a.ts \\\n  dir/copy.ts", ["dir/copy.ts"]],
     ];
     for (const [command, writes] of cases) {
       assert.deepEqual((await targets(command, cwd, home)).writes, writes, command);

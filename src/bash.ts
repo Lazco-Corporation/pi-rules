@@ -302,8 +302,14 @@ function logicalLines(command: string): string[] {
     line += command.slice(pendingFrom, end) + joint;
     pendingFrom = resumeAt;
   };
+  // The character before `index` in the line, where each `\` + newline is gone.
+  const previous = (index: number) => (index > pendingFrom ? command[index - 1] : line.at(-1));
   // The open `"`, `$(`, `(`, `((`, `$[`, `[`, `${`, and backticks, innermost last. A substitution in a quote starts new quoting, as in `"$(tr -d '"')"`.
   const open: string[] = [];
+  const startsWord = (index: number): boolean => {
+    const before = previous(index);
+    return before === undefined || WORD_BREAKS.includes(before);
+  };
   const endAt = (found: number) => (found === -1 ? command.length : found);
   // bash reads `((` as arithmetic only when a `)` follows the `)` that closes the second `(`. If not, the `((` opens two subshells.
   let unclosed = 0;
@@ -338,7 +344,8 @@ function logicalLines(command: string): string[] {
     const next = command[index + 1];
     const inQuote = open.at(-1) === '"';
     if (char === "\\") {
-      if (next === "\n") take(index, index + 2, " ");
+      // bash joins the next line with no space, so `new\` + newline + `.md` is one word.
+      if (next === "\n") take(index, index + 2);
       index++;
     } else if (char === "`") {
       if (open.at(-1) !== "`") {
@@ -381,7 +388,7 @@ function logicalLines(command: string): string[] {
     } else if (char === "$" && (next === "#" || next === "$")) {
       index++;
     } else if (char === "#" && open.at(-1) !== "{") {
-      if (index !== wordContinuesAt && (index === 0 || WORD_BREAKS.includes(command[index - 1] ?? ""))) {
+      if (index !== wordContinuesAt && startsWord(index)) {
         // A quote character in a comment opens nothing.
         index = endAt(command.indexOf("\n", index)) - 1;
       } else if (!open.includes('"')) {
