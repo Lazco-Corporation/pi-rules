@@ -222,6 +222,9 @@ A trusted parent directory also trusts the projects in it.
 A rule file with the same content as a rule that the model already has does not load again.
 So a git worktree of a project loads only the rules that its branch changed.
 
+A git worktree is a project of its own.
+When you start pi in a worktree, a file of the main checkout loads the rules of the main checkout.
+
 ### Tools
 
 Use `events` to load a rule for some tools only:

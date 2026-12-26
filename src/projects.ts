@@ -37,7 +37,8 @@ export class OtherProjects {
     discovered: Map<string, Promise<OtherProjectRules>> = new Map(),
   ): Promise<OtherProjectRules> {
     const root = await findProjectRoot(path.dirname(absolutePath));
-    if (!root || isInside(path.resolve(cwd), root) || !this.isTrusted(root)) return { rules: [], diagnostics: [] };
+    // The working project is the git project of the working directory. A worktree inside the main checkout is a project of its own, so the main checkout is another project for it.
+    if (!root || root === (await findProjectRoot(cwd)) || !this.isTrusted(root)) return { rules: [], diagnostics: [] };
     let result = discovered.get(root);
     if (!result) {
       result = this.discover(root, sources);
@@ -84,10 +85,6 @@ export async function findProjectRoot(directory: string): Promise<string | undef
     if (await exists(path.join(current, ".git"))) return current;
     if (path.dirname(current) === current) return undefined;
   }
-}
-
-function isInside(child: string, parent: string): boolean {
-  return child === parent || pathInside(parent, child) !== undefined;
 }
 
 function labelDirectory(directory: string, home: string): string {
