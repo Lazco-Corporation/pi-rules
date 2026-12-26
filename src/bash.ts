@@ -52,7 +52,7 @@ const TOUCH_VALUE_OPTIONS = ["-r", "-d", "-t", "--reference", "--date"];
 export async function extractBashTargets(command: string, cwd: string, home = os.homedir()): Promise<BashTargets> {
   const tokens: ParseEntry[] = [];
   // shell-quote reads `#` to the end of its input, so each line is parsed alone to keep the commands after a comment line.
-  for (const line of logicalLines(withoutHeredocBodies(command))) {
+  for (const line of logicalLines(command)) {
     try {
       tokens.push(...parse(line, (name) => process.env[name] ?? `$${name}`), { op: ";" });
     } catch {
@@ -158,8 +158,11 @@ async function commandFiles(
       return notWritten(operands(args, []).files);
     case "touch":
       return notWritten(operands(args, TOUCH_VALUE_OPTIONS).files);
-    case "sed":
-      return notWritten(inPlaceFiles(args, (arg) => arg.startsWith("-i") || arg.startsWith("--in-place"), ["-e", "-f"], ["-l"]));
+    case "sed": {
+      // BSD sed takes the backup suffix as its own word. In `sed -i '' <script> <file>` it is empty, and it is not the script.
+      const withoutSuffix = args.filter((arg, index) => !(arg === "" && args[index - 1] === "-i"));
+      return notWritten(inPlaceFiles(withoutSuffix, (arg) => arg.startsWith("-i") || arg.startsWith("--in-place"), ["-e", "-f"], ["-l"]));
+    }
     case "perl":
       // `-M` and `-I` take an attached value, so `-Mstrict` is not `-i`.
       return notWritten(inPlaceFiles(args, (arg) => /^-[a-zA-HJ-LN-Z]*i/.test(arg), ["-e", "-E"], []));
@@ -271,80 +274,187 @@ async function isFile(absolutePath: string): Promise<boolean> {
   }
 }
 
-/** Drop the body lines of each heredoc, so their text is not read as commands. */
-function withoutHeredocBodies(command: string): string {
-  const output: string[] = [];
-  const delimiters: Array<{ word: string; stripTabs: boolean }> = [];
-  for (const line of command.split("\n")) {
-    const pending = delimiters[0];
-    if (pending) {
-      const candidate = pending.stripTabs ? line.replace(/^\t+/, "") : line;
-      if (candidate === pending.word) delimiters.shift();
-      continue;
-    }
-    output.push(line);
-    for (const match of line.matchAll(/(?<!<)<<(?!<)(-?)\s*(['"]?)([^\s'"<>|;&()]+)\2/g)) {
-      delimiters.push({ word: match[3] ?? "", stripTabs: match[1] === "-" });
-    }
-  }
-  return output.join("\n");
+interface Heredoc {
+  /** The line that ends the body. */
+  word: string;
+  /** `<<-` allows tabs before that line. */
+  stripTabs: boolean;
 }
 
+/** A heredoc operator with its delimiter, such as `<<-'EOF'`, `<<\EOF`, or `<<E"OF"`. */
+const HEREDOC_START = /<<(-?)(?:[ \t]|\\\n)*((?:'[^']*'|"[^"]*"|\\.|[^\s'"\\<>|;&()])+)/y;
+// A `((` that never ends is read to the end of the call. The limit keeps a call with many of them fast.
+const MAX_UNCLOSED_ARITHMETIC = 100;
+/** A `#` at the start, or after one of these characters, starts a comment. */
+const WORD_BREAKS = " \t\n;&|()<>`";
+
 /**
- * Lines of the command, with `\` line continuations joined.
+ * Lines of the command, without heredoc bodies, and with `\` line continuations joined.
  * A newline inside quotes does not end a line, so the later lines of a quoted message are not read as commands.
+ * `<<` and `#` are read as bash reads them: in quotes they are text, `<<` in arithmetic is a shift, and `#` inside a word belongs to the word.
  */
 function logicalLines(command: string): string[] {
-  const text = command.replace(/\\\n/g, " ");
   const lines: string[] = [];
-  let lineStart = 0;
-  // The open `"`, `(`, `${`, and backticks, innermost last. A substitution in a quote starts new quoting, as in `"$(tr -d '"')"`.
+  // The line so far, and the start of the text that is not in it yet.
+  let line = "";
+  let pendingFrom = 0;
+  const take = (end: number, resumeAt: number, joint = "") => {
+    line += command.slice(pendingFrom, end) + joint;
+    pendingFrom = resumeAt;
+  };
+  // The character before `index` in the line, where each `\` + newline is gone.
+  const previous = (index: number) => (index > pendingFrom ? command[index - 1] : line.at(-1));
+  // The open `"`, `$(`, `(`, `((`, `$[`, `[`, `[[`, `${`, and backticks, innermost last. A substitution in a quote starts new quoting, as in `"$(tr -d '"')"`.
   const open: string[] = [];
-  const endAt = (found: number) => (found === -1 ? text.length : found);
-  for (let index = 0; index < text.length; index++) {
-    const char = text[index];
-    const next = text[index + 1];
+  // A command substitution inside `[[ … ]]` or inside arithmetic is read as commands again.
+  const isNearest = (...frames: string[]) =>
+    Math.max(...frames.map((frame) => open.lastIndexOf(frame))) > Math.max(open.lastIndexOf("$("), open.lastIndexOf("`"));
+  // A `[[` with no ` ]]` after it is a plain word, such as an argument of `echo`. The last ` ]]` is found once, to keep a call with many `[[` fast.
+  let lastPatternEnd: number | undefined;
+  const hasPatternEnd = (from: number): boolean => {
+    lastPatternEnd ??= Math.max(...[" ]]", "\t]]", "\n]]"].map((end) => command.lastIndexOf(end)));
+    return lastPatternEnd >= from;
+  };
+  const startsWord = (index: number): boolean => {
+    const before = previous(index);
+    // In `[[ … ]]`, a `(` or a `|` belongs to the pattern, so only white space ends a word there.
+    return before === undefined || (isNearest("[[") ? " \t\n" : WORD_BREAKS).includes(before);
+  };
+  const endAt = (found: number) => (found === -1 ? command.length : found);
+  // bash reads `((` as arithmetic only when a `)` follows the `)` that closes the second `(`. If not, the `((` opens two subshells.
+  let unclosed = 0;
+  const closesAsArithmetic = (at: number): boolean => {
+    if (unclosed >= MAX_UNCLOSED_ARITHMETIC) return false;
+    let depth = 1;
+    for (let index = at + 2; index < command.length; index++) {
+      const char = command[index];
+      if (char === "\\") index++;
+      else if (char === "'" || char === '"') index = endAt(command.indexOf(char, index + 1));
+      else if (char === "(") depth++;
+      else if (char === ")" && --depth === 0) return command[index + 1] === ")";
+    }
+    unclosed++;
+    return false;
+  };
+  const openParenthesis = (at: number, frame: "(" | "$("): number => {
+    const isArithmetic = command[at + 1] === "(" && closesAsArithmetic(at);
+    open.push(isArithmetic ? "((" : frame);
+    return isArithmetic ? at + 1 : at;
+  };
+  // The heredocs of the current line. Their bodies start after the next newline.
+  const heredocs: Heredoc[] = [];
+  // The position after a `$(…)` or after a pair of backticks. A `#` there goes on with the word.
+  let wordContinuesAt = -1;
+
+  for (let index = 0; index < command.length; index++) {
+    const char = command[index];
+    const next = command[index + 1];
     const inQuote = open.at(-1) === '"';
     if (char === "\\") {
+      // bash joins the next line with no space, so `new\` + newline + `.md` is one word.
+      if (next === "\n") take(index, index + 2);
       index++;
     } else if (char === "`") {
-      if (open.at(-1) === "`") open.pop();
-      else open.push("`");
+      if (open.at(-1) !== "`") {
+        open.push("`");
+      } else {
+        open.pop();
+        wordContinuesAt = index + 1;
+      }
     } else if (char === "$" && next === "(") {
-      open.push("(");
-      index++;
+      index = openParenthesis(index + 1, "$(");
     } else if (char === '"') {
       if (inQuote) open.pop();
       else open.push('"');
     } else if (inQuote) {
       // Each other character in a quote is text.
     } else if (char === "\n") {
-      // A line of a subshell or a function is a command. A line of a quote is text, also in a substitution of that quote.
-      if (open.includes('"')) continue;
-      lines.push(text.slice(lineStart, index));
-      lineStart = index + 1;
+      let resumeAt = index + 1;
+      for (const heredoc of heredocs.splice(0)) resumeAt = afterHeredocBody(command, resumeAt, heredoc);
+      if (open.includes('"')) {
+        // A line of a quote is text, also in a substitution of that quote.
+        take(index + 1, resumeAt);
+      } else {
+        // A line of a subshell or a function is a command.
+        take(index, resumeAt);
+        lines.push(line);
+        line = "";
+      }
+      index = resumeAt - 1;
     } else if (char === "'") {
-      index = endAt(text.indexOf("'", index + 1));
+      index = endAt(command.indexOf("'", index + 1));
     } else if (char === "$" && next === "'") {
       // In `$'…'`, a backslash escapes the next character.
       index += 2;
-      while (index < text.length && text[index] !== "'") index += text[index] === "\\" ? 2 : 1;
+      while (index < command.length && command[index] !== "'") index += command[index] === "\\" ? 2 : 1;
     } else if (char === "$" && next === "{") {
       open.push("{");
       index++;
     } else if (char === "}" && open.at(-1) === "{") {
       open.pop();
-    } else if (char === "$" && next === "#") {
+    } else if (char === "$" && (next === "#" || next === "$")) {
       index++;
     } else if (char === "#" && open.at(-1) !== "{") {
-      // shell-quote starts a comment at each other unquoted `#`, also inside a word. A quote character in a comment opens nothing.
-      index = endAt(text.indexOf("\n", index)) - 1;
-    } else if (char === "(") {
-      open.push("(");
-    } else if (char === ")" && open.at(-1) === "(") {
+      if (index !== wordContinuesAt && startsWord(index)) {
+        // A quote character in a comment opens nothing.
+        index = endAt(command.indexOf("\n", index)) - 1;
+      } else if (!open.includes('"')) {
+        // shell-quote starts a comment at each unquoted `#`. bash does not inside a word, so this `#` gets a `\`.
+        take(index, index, "\\");
+      }
+    } else if (char === "<" && next === "<") {
+      const isHereString = command[index + 2] === "<";
+      HEREDOC_START.lastIndex = index;
+      // In `((…))` and `$[…]` arithmetic, `<<` is a shift.
+      const match = isHereString || isNearest("((", "$[") ? null : HEREDOC_START.exec(command);
+      if (match) heredocs.push({ word: withoutQuotes(match[2] ?? ""), stripTabs: match[1] === "-" });
+      index += match ? match[0].length - 1 : isHereString ? 2 : 1;
+    } else if (char === "$" && next === "[") {
+      open.push("$[");
+      index++;
+    } else if (char === "[" && (open.at(-1) === "$[" || open.at(-1) === "[")) {
+      open.push("[");
+    } else if (char === "]" && (open.at(-1) === "$[" || open.at(-1) === "[")) {
       open.pop();
+    } else if (char === "[" && next === "[" && startsWord(index) && /\s/.test(command[index + 2] ?? "") && hasPatternEnd(index + 2)) {
+      open.push("[[");
+      index++;
+    } else if (char === "]" && next === "]" && isNearest("[[") && /\s/.test(previous(index) ?? "")) {
+      // A pattern can hold a `(` with no `)`, so `]]` also closes what is open inside.
+      open.length = open.lastIndexOf("[[");
+      index++;
+    } else if (char === "(") {
+      index = openParenthesis(index, "(");
+    } else if (char === ")" && (open.at(-1) === "(" || open.at(-1) === "$(")) {
+      if (open.pop() === "$(") wordContinuesAt = index + 1;
+    } else if (char === ")" && next === ")" && open.at(-1) === "((") {
+      open.pop();
+      index++;
     }
   }
-  lines.push(text.slice(lineStart));
-  return lines.filter((line) => line.trim().length > 0);
+  take(command.length, command.length);
+  lines.push(line);
+  return lines.filter((text) => text.trim().length > 0);
+}
+
+/** The delimiter as the end line shows it: without its quotes, and without a `\` that is not in single quotes. */
+function withoutQuotes(delimiter: string): string {
+  return delimiter.replace(/'([^']*)'|"([^"]*)"|\\(.)/g, (_match, single, double, escaped) => single ?? double ?? escaped);
+}
+
+/** The position after the body of a heredoc that starts at `start`. It is the end of the command when no line closes the body. */
+function afterHeredocBody(command: string, start: number, heredoc: Heredoc): number {
+  let lineStart = start;
+  while (lineStart < command.length) {
+    const lineEnd = endOfLine(command, lineStart);
+    const text = command.slice(lineStart, lineEnd);
+    lineStart = Math.min(lineEnd + 1, command.length);
+    if ((heredoc.stripTabs ? text.replace(/^\t+/, "") : text) === heredoc.word) break;
+  }
+  return lineStart;
+}
+
+function endOfLine(command: string, from: number): number {
+  const found = command.indexOf("\n", from);
+  return found === -1 ? command.length : found;
 }
