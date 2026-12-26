@@ -18,6 +18,8 @@ export interface Rule {
   /** Hash of the whole file, so a changed rule can be told apart from the version that the model has. */
   hash: string;
   paths?: string[];
+  /** Command prefixes, such as `git worktree`. A matching `bash` command loads the rule. */
+  commands?: string[];
   events?: RuleEvents;
   skills?: string[];
   /** `before` (the default) pauses a change to a matching file until the rule loads. `after` lets the change run first. */

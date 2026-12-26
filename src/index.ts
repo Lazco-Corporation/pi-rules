@@ -9,10 +9,12 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { DEFAULT_RULE_SOURCES, discoverRules, loadRuleConfig, standardRuleDirectories, type RuleSource } from "./discovery.ts";
-import { extractBashTargets } from "./bash.ts";
+import { extractBashTargets, type BashCommand } from "./bash.ts";
 import {
   accessMatchesEvents,
   extractTarget,
+  hasFileTrigger,
+  matchingCommand,
   pathInside,
   ruleAppliesToTarget,
   targetLabel,
@@ -190,14 +192,29 @@ export function makeExtension(options: { otherProjects?: () => OtherProjects } =
 
     pi.on("tool_call", async (event, ctx) => {
       if (!config.enabled) return;
-      const accesses = await fileAccesses(event, ctx.cwd);
-      if (accesses.length === 0) return;
+      const { accesses, commands } = await inspectToolCall(event, ctx.cwd);
+      if (accesses.length === 0 && commands.length === 0) return;
       rules = await reloadRules(ctx.cwd);
       const state = branchState(ctx);
 
       // Several targets of one call can share a project. Read its rules once.
       const discoveredThisCall = new Map<string, Promise<OtherProjectRules>>();
       let shouldBlock = false;
+      const addPending = (rule: Rule, target: string | undefined): void => {
+        const pending = pendingRules.get(rule.id) ?? { rule, targets: new Set<string>() };
+        if (target !== undefined) pending.targets.add(target);
+        pendingRules.set(rule.id, pending);
+      };
+
+      for (const rule of rules) {
+        if (state.rules.has(rule.id)) continue;
+        for (const command of commands) {
+          const matched = matchingCommand(rule, command);
+          if (matched === undefined) continue;
+          if (rule.timing !== "after") shouldBlock = true;
+          addPending(rule, `$ ${matched}`);
+        }
+      }
       for (const { target, access } of accesses) {
         const label = targetLabel(target);
         const other = await otherProjects.rulesFor(target.absolutePath, ctx.cwd, config.sources, discoveredThisCall);
@@ -206,17 +223,12 @@ export function makeExtension(options: { otherProjects?: () => OtherProjects } =
         }
         for (const rule of [...rules, ...other.rules]) {
           if (state.rules.has(rule.id)) continue;
-          if (!ruleAppliesToTarget(rule, target)) continue;
+          if (!hasFileTrigger(rule) || !ruleAppliesToTarget(rule, target)) continue;
           if (!accessMatchesEvents(rule, access)) continue;
           if (access !== "read" && rule.timing !== "after") shouldBlock = true;
           // Show the file for a scoped rule, and for any rule of another project.
           const showTarget = isScoped(rule) || !rules.includes(rule);
-          const pending = pendingRules.get(rule.id);
-          if (pending) {
-            if (showTarget) pending.targets.add(label);
-          } else {
-            pendingRules.set(rule.id, { rule, targets: new Set(showTarget ? [label] : []) });
-          }
+          addPending(rule, showTarget ? label : undefined);
         }
       }
       if (!shouldBlock) return;
@@ -261,19 +273,28 @@ export function makeExtension(options: { otherProjects?: () => OtherProjects } =
   };
 }
 
-/** The files that a tool call reads or changes. */
-async function fileAccesses(event: ToolCallEvent, cwd: string): Promise<Array<{ target: ToolTarget; access: FileAccess }>> {
+interface ToolCallContent {
+  /** The files that the call reads or changes. */
+  accesses: Array<{ target: ToolTarget; access: FileAccess }>;
+  /** The simple commands of a `bash` call. */
+  commands: BashCommand[];
+}
+
+async function inspectToolCall(event: ToolCallEvent, cwd: string): Promise<ToolCallContent> {
   if (event.toolName === "bash") {
     const command = (event.input as { command?: unknown }).command;
-    if (typeof command !== "string") return [];
-    const { writes, reads } = await extractBashTargets(command, cwd);
-    return [
-      ...writes.map((target) => ({ target, access: "change" as const })),
-      ...reads.map((target) => ({ target, access: "read" as const })),
-    ];
+    if (typeof command !== "string") return { accesses: [], commands: [] };
+    const { commands, writes, reads } = await extractBashTargets(command, cwd);
+    return {
+      commands,
+      accesses: [
+        ...writes.map((target) => ({ target, access: "change" as const })),
+        ...reads.map((target) => ({ target, access: "read" as const })),
+      ],
+    };
   }
   const target = extractTarget(event, cwd);
-  return target ? [{ target, access: event.toolName as RuleToolName }] : [];
+  return { accesses: target ? [{ target, access: event.toolName as RuleToolName }] : [], commands: [] };
 }
 
 interface SkillBlock {
@@ -357,7 +378,7 @@ async function fileExists(filePath: string): Promise<boolean> {
 }
 
 function isScoped(rule: Rule): boolean {
-  return Boolean(rule.paths || rule.events);
+  return Boolean(rule.paths || rule.commands || rule.events);
 }
 
 function comparePendingRules(left: PendingRule, right: PendingRule): number {

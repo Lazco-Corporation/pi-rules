@@ -4,6 +4,20 @@ All releases of `@lazco/pi-rules` are in this file.
 The newest release is at the top.
 Releases up to 0.6.0 are from the original package `@tigorhutasuhut/pi-rules`.
 
+## [0.13.0] - 2026-12-25
+
+### Added
+
+- A rule with `commands` frontmatter, such as `commands: "git worktree"`, loads when the agent runs a matching `bash` command.
+  With the default `timing: before`, the command stops until the rule loads. With `timing: after`, it runs first.
+
+### Fixed
+
+- A `bash` command inside a loop, a condition, a group, or `<(…)` now counts for `paths` rules too.
+  For example, `if <test>; then cp a.ts b.ts; fi` loads the rules for `b.ts` before it runs.
+- A later line of a quoted text, such as the body of a commit message, no longer counts as a command.
+  Before, a body line such as `cp a.ts b.ts` paused the commit to load the rules for `b.ts`.
+
 ## [0.12.1] - 2026-11-19
 
 ### Docs
@@ -86,6 +100,7 @@ Releases up to 0.6.0 are from the original package `@tigorhutasuhut/pi-rules`.
 - Commit nudges and the `nudges` field in `rules.json`.
 - The `pi-rules:config` event and the `emitPiRulesConfig` export.
 
+[0.13.0]: https://github.com/Lazco-Corporation/pi-rules/compare/v0.12.1...v0.13.0
 [0.12.1]: https://github.com/Lazco-Corporation/pi-rules/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/Lazco-Corporation/pi-rules/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/Lazco-Corporation/pi-rules/compare/v0.10.0...v0.11.0

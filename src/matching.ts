@@ -2,6 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import picomatch from "picomatch";
 import type { ToolCallEvent } from "@earendil-works/pi-coding-agent";
+import type { BashCommand } from "./bash.ts";
 import type { Rule, RuleToolName } from "./types.ts";
 
 const FILE_TOOLS = new Set(["read", "edit", "write"]);
@@ -50,6 +51,45 @@ export function ruleAppliesToTarget(rule: Rule, target: ToolTarget, home = os.ho
   }
   if (!rule.paths) return true;
   return rule.paths.some((pattern) => userPatternMatches(normalizePattern(pattern), target, home));
+}
+
+/** A rule with only `commands` waits for a command, so a file never loads it. */
+export function hasFileTrigger(rule: Rule): boolean {
+  return rule.commands === undefined || rule.paths !== undefined || rule.events !== undefined;
+}
+
+/** The first `commands` entry of the rule that the command matches. A project rule needs a command that runs in its project. */
+export function matchingCommand(rule: Rule, command: BashCommand): string | undefined {
+  if (!rule.commands) return undefined;
+  if (rule.projectRoot !== undefined) {
+    const directory = path.resolve(command.directory);
+    if (directory !== path.resolve(rule.projectRoot) && pathInside(rule.projectRoot, directory) === undefined) return undefined;
+  }
+  return rule.commands.find((pattern) => startsWithCommand(command.words, pattern.split(/\s+/)));
+}
+
+/**
+ * True when the command starts with the words of the pattern. Options between them do not count, so `git -C dir commit` starts with `git commit`.
+ * Which options take a value differs for each tool, so the word after an option counts as its value unless it is the expected word.
+ * A rule that loads for `git --no-pager log commit` costs one pause. A rule that does not load for `<tool> --profile <name> <command>` is a miss that nobody sees.
+ */
+function startsWithCommand(words: string[], pattern: string[]): boolean {
+  // `deploy.sh` matches the command in any directory. `./scripts/deploy.sh` needs the same path.
+  if (words[0] !== pattern[0] && path.basename(words[0] ?? "") !== pattern[0]) return false;
+  const isOption = (word: string | undefined): word is string => word?.startsWith("-") === true;
+  let index = 1;
+  for (const expected of pattern.slice(1)) {
+    while (words[index] !== expected && isOption(words[index])) {
+      // `--name=value` holds its own value.
+      const hasOwnValue = words[index]?.includes("=") === true;
+      index++;
+      const next = words[index];
+      if (!hasOwnValue && next !== undefined && next !== expected && !isOption(next)) index++;
+    }
+    if (words[index] !== expected) return false;
+    index++;
+  }
+  return true;
 }
 
 export function ruleMatchesToolCallEvent(rule: Rule, toolName: string): boolean {

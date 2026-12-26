@@ -58,6 +58,19 @@ test("finds the files that a command writes", async () => {
       ["sed -l 80 -i 's/a/b/' a.ts", ["a.ts"]],
       ["touch '[a].md' -- -out", ["[a].md", "-out"]],
       ["constructor -x > ok.txt", ["ok.txt"]],
+      ["if true; then cp a.ts b.ts; fi", ["b.ts"]],
+      ["for f in a.ts; do touch loop.txt; done", ["loop.txt"]],
+      ["cp $(echo a.ts) dir/copy.ts", ["dir/copy.ts"]],
+      ['echo "one\ntwo" > out.txt', ["out.txt"]],
+      ["ls # don't count this quote\ntouch new.md", ["new.md"]],
+      ["echo $'it\\'s\nfine'\ntouch new.md", ["new.md"]],
+      ["echo \\$'a\\'\ntouch new.md", ["new.md"]],
+      ['VERSION="$(jq .version package.json | tr -d \'"\')"\ncp a.ts b.ts', ["b.ts"]],
+      ['echo "$(printf "it\'s")"\ntouch new.md', ["new.md"]],
+      ['echo "`printf "it\'s"`"\ntouch new.md', ["new.md"]],
+      ["(\n  cd sub\n  touch gen.ts\n)", ["sub/gen.ts"]],
+      ['echo ${x:-"}"}\ntouch new.md', ["new.md"]],
+      ["echo ${x:-'}'} ${#x}\ntouch new.md", ["new.md"]],
     ];
     for (const [command, writes] of cases) {
       assert.deepEqual((await targets(command, cwd, home)).writes, writes, command);
@@ -70,6 +83,9 @@ test("does not count text, file descriptors, or heredoc code as writes", async (
     const commands = [
       "node x.js 2>&1 >/dev/null",
       'git commit -m "fix > x"',
+      'git commit -m "fix\n\ncp a.ts b.ts"',
+      "git commit -m 'fix\necho x > out.txt'",
+      'if [ ${#files[@]} -gt 0 ]; then git commit -m "fix\n\ncp a.ts b.ts"; fi',
       "sed -n 1,5p a.ts",
       "python3 - <<'PY'\nopen('a.ts', 'w').write('x')\nPY",
       "cat <<< 'a > b'",

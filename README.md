@@ -97,6 +97,45 @@ Keep tests next to the behavior they check.
 
 <img src="https://lazco-public-15298932ec.pub.t4.txg1.lazco.cloud/pi-rules/path-rule.png" width="720" alt="pi-rules pauses a write to src/routes/health.ts with a default export. Loaded rules shows .pi/rules/typescript.md, and the agent writes the file again with a named export.">
 
+### Rules for some commands
+
+Add `commands` frontmatter when a rule applies to a shell command, not to a file:
+
+```md
+---
+commands:
+  - "git worktree"
+  - "gh pr create"
+---
+Put every worktree in `.worktrees/`.
+```
+
+The rule loads when a `bash` call runs a command that starts with these words.
+
+- Options before a word do not count, so `git -C ../shop worktree add` matches `git worktree`.
+  pi-rules does not know which options of a tool take a value, so it reads the word after an option as the value of that option.
+  `git --no-pager log worktree` then also matches `git worktree`, and the rule loads once without need.
+- The directory of a command does not count, so `/usr/bin/git worktree list` matches `git worktree`.
+  A pattern with a directory, such as `./scripts/deploy.sh`, needs the same path in the command.
+- Write the command and its subcommands, without options.
+  A pattern with an option, such as `git push --force`, matches `git push --force origin` and does not match `git push origin --force`.
+- Each command in a list, a pipe, a loop, a condition, a subshell, `$(…)`, or `<(…)` is checked.
+- With the default `timing: before`, the call stops until the rule loads, and the agent tries again. With [`timing: after`](#timing), it runs first.
+  pi-rules does not know which commands only read, so `git worktree list` stops too.
+  Write a longer prefix, such as `git worktree add`, to let it run.
+- A rule with `commands` and `paths` or `events` loads for either one: a matching command, or a file tool call that `paths` and `events` match.
+- A project rule matches only a command that runs in the project where you started pi.
+
+A rule tells the agent what to do. It does not enforce it.
+These commands do not load the rule, and pi-rules shows no warning:
+
+- a command inside a script that the agent runs,
+- a command that another command starts, such as `timeout 30 git worktree list` or `xargs git worktree remove`,
+- a command inside quotes, such as `bash -c "git worktree list"` or `"$(git worktree list)"`, inside backticks, or in a heredoc,
+- each command of a call that `shell-quote` cannot parse, such as one with an unquoted `${name:-a b}`.
+
+A command after `sudo`, `env`, `command`, `nohup`, `time`, or `rtk` does load the rule.
+
 ### Shell commands
 
 pi-rules reads a `bash` command before it runs.
@@ -151,9 +190,10 @@ A file without frontmatter is a rule for every session.
 | Field | Value | Effect |
 | --- | --- | --- |
 | `paths` | a glob or a list of globs | The rule loads only for matching files. |
+| `commands` | a command prefix or a list of them | The rule loads only for matching `bash` commands. See [Rules for some commands](#rules-for-some-commands). |
 | `events` | `tool_call: <tool>` or a list of tools | The rule loads only for these tools: `read`, `edit`, `write`. |
 | `skills` | a skill name or a list of names | These skills load with the rule. |
-| `timing` | `before` (default) or `after` | `after` lets an edit or a write run first, and the rule loads after it. Only for a rule with `paths` or `events`. See [Timing](#timing). |
+| `timing` | `before` (default) or `after` | `after` lets an edit, a write, or a matching `bash` command run first, and the rule loads after it. Only for a rule with `paths`, `commands`, or `events`. See [Timing](#timing). |
 
 Globs use `/` and match dotfiles.
 How a glob matches depends on the directory of the rule:
@@ -210,7 +250,7 @@ Use camelCase for variables.
 
 If the change breaks the rule, the agent fixes it in the next step.
 Keep the default for rules that the agent must know before it changes a file, such as a rule that a file is generated.
-A rule without `paths` and `events` loads before the first model call, so `timing` has no effect on it.
+A rule without `paths`, `commands`, and `events` loads before the first model call, so `timing` has no effect on it.
 
 ### Skills
 

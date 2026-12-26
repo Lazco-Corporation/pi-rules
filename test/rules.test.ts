@@ -1033,3 +1033,132 @@ test("a rule of the working project that discovery skips gets a notice, and a ru
     assert.deepEqual(notice.message.details.removed.map((rule: Loose) => rule.label), [".pi/rules/base.md"]);
   });
 });
+
+test("a command rule loads for its command and never for a file", async () => {
+  await withTempDirectory(async (cwd) => {
+    await writeRule(cwd, ".pi/rules/worktree.md", '---\ncommands: "git worktree"\n---\nUse .worktrees/');
+    await writeRule(cwd, ".pi/rules/pr.md", '---\ncommands: ["gh pr create"]\ntiming: after\n---\nOpen against main');
+    await writeRule(cwd, ".pi/rules/force.md", '---\ncommands: "git push --force"\ntiming: after\n---\nAsk first');
+    await writeRule(cwd, ".pi/rules/deploy.md", '---\ncommands: ["./scripts/deploy.sh", "release.sh"]\ntiming: after\n---\nDeploy from main');
+    const bash = (command: string) => ({ type: "tool_call", toolName: "bash", toolCallId: "bash-1", input: { command } });
+    const loads = async (command: string): Promise<{ blocked: boolean; sources: string[] }> => {
+      const fake = createFakePi();
+      extension(fake.api);
+      await fake.emit("session_start", { type: "session_start", reason: "startup" }, { cwd });
+      const result = await fake.emit("tool_call", bash(command), { cwd });
+      await fake.emit("turn_end", { type: "turn_end" }, { cwd });
+      return { blocked: result?.block === true, sources: fake.sent[0]?.message.details.sources ?? [] };
+    };
+    const worktree = { blocked: true, sources: [".pi/rules/worktree.md"] };
+    const none = { blocked: false, sources: [] };
+
+    for (const command of [
+      "git worktree add x",
+      "git -C ../other -c a=b --no-pager worktree list",
+      "git --attr-source HEAD --git-dir=.git worktree list",
+      "cd src && FOO=1 /usr/bin/git worktree prune",
+      "for d in a b; do git worktree remove $d; done",
+      "if true; then rtk git worktree list; fi",
+      "echo hi | cat; (git worktree list)",
+      "count=$(git worktree list | wc -l)",
+      "diff <(git worktree list) a.txt",
+    ]) assert.deepEqual(await loads(command), worktree, command);
+    for (const command of [
+      "git log --grep worktree",
+      "git --no-pager log -5",
+      "git -c a=b commit -m worktree",
+      "git --git-dir=.git log worktree",
+      "git commit -m 'git worktree add'",
+      'git commit -m "feat: x\n\ngit worktree rules load now"',
+      "echo git worktree",
+      "cat <<EOF\ngit worktree add x\nEOF",
+      "cd /tmp && git worktree list",
+      "cat src/a.ts > out.ts",
+    ]) assert.deepEqual(await loads(command), none, command);
+
+    // An option can take the next word as its value, so the word after an option never stops the match.
+    assert.deepEqual(await loads("git --no-pager log worktree"), worktree);
+
+    // A pattern with a directory needs the same path. A pattern without one matches the command in any directory.
+    const deploy = { blocked: false, sources: [".pi/rules/deploy.md"] };
+    assert.deepEqual(await loads("./scripts/deploy.sh prod"), deploy);
+    assert.deepEqual(await loads("cd scripts && ./release.sh minor"), deploy);
+    assert.deepEqual(await loads("./other/deploy.sh prod"), none);
+
+    // An option in a pattern matches only before the other arguments.
+    assert.deepEqual(await loads("sudo git push -q --force origin"), { blocked: false, sources: [".pi/rules/force.md"] });
+    assert.deepEqual(await loads("git push origin --force"), none);
+
+    // The limits that the README names.
+    for (const command of [
+      'bash -c "git worktree list"',
+      'echo "$(git worktree list)"',
+      "echo `git worktree list`",
+      "git worktree list; echo ${name:-a b}",
+      "timeout 30 git worktree list",
+      "ls | xargs git worktree remove",
+    ]) {
+      assert.deepEqual(await loads(command), none, command);
+    }
+
+    const fake = createFakePi();
+    extension(fake.api);
+    await fake.emit("session_start", { type: "session_start", reason: "startup" }, { cwd });
+    for (const tool of ["read", "edit", "write"]) assert.equal(await fake.emit("tool_call", toolCall(tool, "src/a.ts"), { cwd }), undefined, tool);
+    await fake.emit("turn_end", { type: "turn_end" }, { cwd });
+    assert.equal(fake.sent.length, 0);
+    assert.deepEqual(await loads("gh --repo a/b pr create --fill"), { blocked: false, sources: [".pi/rules/pr.md"] });
+  });
+});
+
+test("a command rule pauses the command once, and paths and commands both trigger", async () => {
+  await withTempDirectory(async (cwd) => {
+    await writeRule(cwd, ".pi/rules/both.md", '---\npaths: "**/*.sql"\ncommands: "psql"\n---\nUse a transaction');
+    const fake = createFakePi();
+    extension(fake.api);
+    await fake.emit("session_start", { type: "session_start", reason: "startup" }, { cwd });
+    const call = { type: "tool_call", toolName: "bash", toolCallId: "bash-1", input: { command: "psql -c 'select 1'" } };
+    assert.equal((await fake.emit("tool_call", call, { cwd })).block, true);
+    await fake.emit("turn_end", { type: "turn_end" }, { cwd });
+    assert.deepEqual(fake.sent[0].message.details.targets, { ".pi/rules/both.md": ["$ psql"] });
+    assert.equal(await fake.emit("tool_call", call, { cwd }), undefined);
+
+    await fake.emit("session_compact", { type: "session_compact", willRetry: true }, { cwd });
+    assert.equal((await fake.emit("tool_call", toolCall("edit", "a.sql"), { cwd })).block, true);
+  });
+});
+
+test("rejects an empty commands list", async () => {
+  await withTempDirectory(async (cwd) => {
+    const file = path.join(cwd, "empty.md");
+    await writeFile(file, "---\ncommands: []\n---\nBad", "utf8");
+    const result: Loose = await parseRuleFile(file, "empty.md", "repo");
+    assert.equal(result.diagnostic.reason, "commands must contain at least one non-empty command");
+  });
+});
+
+test("a closing keyword is not a command", async () => {
+  await withTempDirectory(async (cwd) => {
+    await writeRule(cwd, ".pi/rules/keywords.md", '---\ncommands: ["done", "fi", "esac", "}"]\n---\nNever loads');
+    const fake = createFakePi();
+    extension(fake.api);
+    await fake.emit("session_start", { type: "session_start", reason: "startup" }, { cwd });
+    const command = "for d in a; do ls $d; done; if true; then ls; fi; case a in a) ls;; esac; { ls; }";
+    assert.equal(await fake.emit("tool_call", { type: "tool_call", toolName: "bash", toolCallId: "bash-1", input: { command } }, { cwd }), undefined);
+  });
+});
+
+test("commands with events and no paths load for either one", async () => {
+  await withTempDirectory(async (cwd) => {
+    await writeRule(cwd, ".pi/rules/either.md", '---\ncommands: "psql"\nevents:\n  tool_call: edit\n---\nEither');
+    const blocked = async (call: Loose): Promise<boolean> => {
+      const fake = createFakePi();
+      extension(fake.api);
+      await fake.emit("session_start", { type: "session_start", reason: "startup" }, { cwd });
+      return (await fake.emit("tool_call", call, { cwd }))?.block === true;
+    };
+    assert.equal(await blocked({ type: "tool_call", toolName: "bash", toolCallId: "bash-1", input: { command: "psql" } }), true);
+    assert.equal(await blocked(toolCall("edit", "any.txt")), true);
+    assert.equal(await blocked(toolCall("write", "any.txt")), false);
+  });
+});

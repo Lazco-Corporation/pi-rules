@@ -1,8 +1,9 @@
 # AGENTS.md
 
 `@lazco/pi-rules` is a pi extension that loads Markdown rules into the agent context.
-A rule without `paths` loads before the first model call.
+A rule without `paths`, `commands`, and `events` loads before the first model call.
 A rule with `paths` loads when the agent reads or changes a matching file.
+A rule with `commands` loads when the agent runs a matching `bash` command.
 It is a fork of `tigorlazuardi/pi-rules`.
 
 ## Commands
@@ -23,7 +24,7 @@ All source sits under `src/`.
 | File | What it holds |
 |---|---|
 | `index.ts` | the pi event handlers, the injection message, and its renderer |
-| `bash.ts` | the files that a `bash` command writes or reads, found with `shell-quote` before it runs |
+| `bash.ts` | the simple commands in a `bash` command, and the files that it writes or reads, found with `shell-quote` before it runs |
 | `projects.ts` | the project rules of other git projects that pi trusts, for files that the agent touches there |
 | `state.ts` | which rules and skills the model sees now, read from the injection messages on the current branch |
 | `discovery.ts` | `rules.json`, the rule sources, and the rule file parser |

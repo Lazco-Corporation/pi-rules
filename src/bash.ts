@@ -4,7 +4,16 @@ import path from "node:path";
 import { parse, type ParseEntry } from "shell-quote";
 import { resolveTarget, type ToolTarget } from "./matching.ts";
 
+/** One simple command, without variable assignments, wrappers such as `sudo`, and shell keywords. */
+export interface BashCommand {
+  words: string[];
+  /** The directory that the command runs in, after each `cd` before it. */
+  directory: string;
+}
+
 export interface BashTargets {
+  /** The simple commands, in order. */
+  commands: BashCommand[];
   /** Files that the command changes. */
   writes: ToolTarget[];
   /** Existing files that the command names and does not change. */
@@ -25,6 +34,8 @@ const WRAPPERS = new Map<string, string[]>([
   ["time", ["-f", "-o", "--format", "--output"]],
   ["rtk", []],
 ]);
+/** Words of a loop, a condition, or a group that are not a command. A command can follow the opening ones. */
+const SHELL_KEYWORDS = new Set(["if", "then", "elif", "else", "fi", "while", "until", "do", "done", "esac", "!", "{", "}"]);
 // Marks a word that shell-quote parsed as an unquoted glob, so it never counts as a literal path.
 const GLOB_MARK = "\u0000";
 
@@ -33,7 +44,7 @@ const INSTALL_VALUE_OPTIONS = [...COPY_VALUE_OPTIONS, "-m", "-o", "-g", "--mode"
 const TOUCH_VALUE_OPTIONS = ["-r", "-d", "-t", "--reference", "--date"];
 
 /**
- * Find the files that a bash command changes or reads, without running it.
+ * Find the simple commands in a bash command, and the files that it changes or reads, without running it.
  * Write detection covers only explicit forms: redirections, `tee`, `touch`, `sed -i`, `perl -i`, `cp`, `mv`, and `install`.
  * A miss is better than a false write, because a write can pause the whole command.
  * Code inside a heredoc, or in a script that the command runs, is not read.
@@ -46,14 +57,16 @@ export async function extractBashTargets(command: string, cwd: string, home = os
       tokens.push(...parse(line, (name) => process.env[name] ?? `$${name}`), { op: ";" });
     } catch {
       // shell-quote rejects some expansions, such as `${}`. The command then counts as unknown.
-      return { writes: [], reads: [] };
+      return { commands: [], writes: [], reads: [] };
     }
   }
 
+  const commands: BashCommand[] = [];
   const writes = new Map<string, ToolTarget>();
   const readCandidates: Array<{ word: string; base: string }> = [];
   let directory = cwd;
-  const subshellDirectories: string[] = [];
+  // The words before a `$(` or a `<(` belong to a command that goes on after the `)`.
+  const subshells: Array<{ directory: string; outerWords: string[] }> = [];
   let words: string[] = [];
 
   const addWrite = (word: string, base: string) => {
@@ -66,6 +79,7 @@ export async function extractBashTargets(command: string, cwd: string, home = os
     const [name, ...args] = withoutWrappers(words);
     words = [];
     if (name === undefined) return;
+    commands.push({ words: [name, ...args], directory });
     if (name === "cd") {
       const destination = args.find((arg) => !arg.startsWith("-"));
       if (args.length === 0) directory = home;
@@ -92,13 +106,18 @@ export async function extractBashTargets(command: string, cwd: string, home = os
       continue;
     }
     const next = tokens[index + 1];
-    if (token.op === "(") {
-      await finishCommand();
-      subshellDirectories.push(directory);
+    if (token.op === "(" || token.op === "<(") {
+      const isSubstitution = token.op === "<(" || words.at(-1)?.endsWith("$") === true;
+      const outerWords = isSubstitution ? words : [];
+      if (isSubstitution) words = [];
+      else await finishCommand();
+      subshells.push({ directory, outerWords });
     } else if (token.op === ")") {
       await finishCommand();
+      const subshell = subshells.pop();
       // A `cd` inside a subshell does not move the commands after it.
-      directory = subshellDirectories.pop() ?? directory;
+      directory = subshell?.directory ?? directory;
+      words = subshell?.outerWords ?? [];
     } else if (COMMAND_SEPARATORS.has(token.op)) {
       await finishCommand();
     } else if (WRITE_REDIRECTS.has(token.op) && typeof next === "string") {
@@ -123,7 +142,7 @@ export async function extractBashTargets(command: string, cwd: string, home = os
     if (writes.has(target.absolutePath) || reads.has(target.absolutePath)) continue;
     if (await isFile(target.absolutePath)) reads.set(target.absolutePath, target);
   }
-  return { writes: [...writes.values()], reads: [...reads.values()] };
+  return { commands, writes: [...writes.values()], reads: [...reads.values()] };
 }
 
 /** The files that one simple command changes, and the other arguments that can name files that it reads. */
@@ -212,12 +231,12 @@ async function copyDestinations(args: string[], valueOptions: string[], director
   return known(sources).map((source) => path.posix.join(destination, path.posix.basename(source)));
 }
 
-/** Drop variable assignments and commands such as `sudo -u root`, to reach the command that runs. */
+/** Drop shell keywords, variable assignments, and commands such as `sudo -u root`, to reach the command that runs. */
 function withoutWrappers(words: string[]): string[] {
   let index = 0;
   while (index < words.length) {
     const word = words[index] ?? "";
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) {
+    if (SHELL_KEYWORDS.has(word) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) {
       index++;
       continue;
     }
@@ -271,10 +290,61 @@ function withoutHeredocBodies(command: string): string {
   return output.join("\n");
 }
 
-/** Lines of the command, with `\` line continuations joined. */
+/**
+ * Lines of the command, with `\` line continuations joined.
+ * A newline inside quotes does not end a line, so the later lines of a quoted message are not read as commands.
+ */
 function logicalLines(command: string): string[] {
-  return command
-    .replace(/\\\n/g, " ")
-    .split("\n")
-    .filter((line) => line.trim().length > 0);
+  const text = command.replace(/\\\n/g, " ");
+  const lines: string[] = [];
+  let lineStart = 0;
+  // The open `"`, `(`, `${`, and backticks, innermost last. A substitution in a quote starts new quoting, as in `"$(tr -d '"')"`.
+  const open: string[] = [];
+  const endAt = (found: number) => (found === -1 ? text.length : found);
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    const next = text[index + 1];
+    const inQuote = open.at(-1) === '"';
+    if (char === "\\") {
+      index++;
+    } else if (char === "`") {
+      if (open.at(-1) === "`") open.pop();
+      else open.push("`");
+    } else if (char === "$" && next === "(") {
+      open.push("(");
+      index++;
+    } else if (char === '"') {
+      if (inQuote) open.pop();
+      else open.push('"');
+    } else if (inQuote) {
+      // Each other character in a quote is text.
+    } else if (char === "\n") {
+      // A line of a subshell or a function is a command. A line of a quote is text, also in a substitution of that quote.
+      if (open.includes('"')) continue;
+      lines.push(text.slice(lineStart, index));
+      lineStart = index + 1;
+    } else if (char === "'") {
+      index = endAt(text.indexOf("'", index + 1));
+    } else if (char === "$" && next === "'") {
+      // In `$'…'`, a backslash escapes the next character.
+      index += 2;
+      while (index < text.length && text[index] !== "'") index += text[index] === "\\" ? 2 : 1;
+    } else if (char === "$" && next === "{") {
+      open.push("{");
+      index++;
+    } else if (char === "}" && open.at(-1) === "{") {
+      open.pop();
+    } else if (char === "$" && next === "#") {
+      index++;
+    } else if (char === "#" && open.at(-1) !== "{") {
+      // shell-quote starts a comment at each other unquoted `#`, also inside a word. A quote character in a comment opens nothing.
+      index = endAt(text.indexOf("\n", index)) - 1;
+    } else if (char === "(") {
+      open.push("(");
+    } else if (char === ")" && open.at(-1) === "(") {
+      open.pop();
+    }
+  }
+  lines.push(text.slice(lineStart));
+  return lines.filter((line) => line.trim().length > 0);
 }
