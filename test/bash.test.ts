@@ -92,6 +92,7 @@ test("finds the files that a command writes", async () => {
       // `#` inside a word starts no comment.
       ["echo a#b; touch new.md", ["new.md"]],
       ["curl -s https://example.com/page#top && touch new.md", ["new.md"]],
+      ["echo $(date)#c `date`#c $$#c; touch new.md", ["new.md"]],
     ];
     for (const [command, writes] of cases) {
       assert.deepEqual((await targets(command, cwd, home)).writes, writes, command);

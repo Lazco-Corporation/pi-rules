@@ -327,6 +327,8 @@ function logicalLines(command: string): string[] {
   const inArithmetic = () => open.lastIndexOf("((") > Math.max(open.lastIndexOf("$("), open.lastIndexOf("`"));
   // The heredocs of the current line. Their bodies start after the next newline.
   const heredocs: Heredoc[] = [];
+  // The position after a `$(…)` or after a pair of backticks. A `#` there goes on with the word.
+  let wordContinuesAt = -1;
 
   for (let index = 0; index < command.length; index++) {
     const char = command[index];
@@ -336,8 +338,12 @@ function logicalLines(command: string): string[] {
       if (next === "\n") take(index, index + 2, " ");
       index++;
     } else if (char === "`") {
-      if (open.at(-1) === "`") open.pop();
-      else open.push("`");
+      if (open.at(-1) !== "`") {
+        open.push("`");
+      } else {
+        open.pop();
+        wordContinuesAt = index + 1;
+      }
     } else if (char === "$" && next === "(") {
       index = openParenthesis(index + 1, "$(");
     } else if (char === '"') {
@@ -369,10 +375,10 @@ function logicalLines(command: string): string[] {
       index++;
     } else if (char === "}" && open.at(-1) === "{") {
       open.pop();
-    } else if (char === "$" && next === "#") {
+    } else if (char === "$" && (next === "#" || next === "$")) {
       index++;
     } else if (char === "#" && open.at(-1) !== "{") {
-      if (index === 0 || WORD_BREAKS.includes(command[index - 1] ?? "")) {
+      if (index !== wordContinuesAt && (index === 0 || WORD_BREAKS.includes(command[index - 1] ?? ""))) {
         // A quote character in a comment opens nothing.
         index = endAt(command.indexOf("\n", index)) - 1;
       } else if (!open.includes('"')) {
@@ -388,7 +394,7 @@ function logicalLines(command: string): string[] {
     } else if (char === "(") {
       index = openParenthesis(index, "(");
     } else if (char === ")" && (open.at(-1) === "(" || open.at(-1) === "$(")) {
-      open.pop();
+      if (open.pop() === "$(") wordContinuesAt = index + 1;
     } else if (char === ")" && next === ")" && open.at(-1) === "((") {
       open.pop();
       index++;
