@@ -108,6 +108,7 @@ test("finds the files that a command writes", async () => {
       ["echo foo \\\n# it's a comment; touch gone.md\ntouch new.md", ["new.md"]],
       ["touch new\\\n.md", ["new.md"]],
       ["cp a.ts \\\n  dir/copy.ts", ["dir/copy.ts"]],
+      ["cat <<\\\nEOF\ntouch gone.md\nEOF\ntouch new.md", ["new.md"]],
     ];
     for (const [command, writes] of cases) {
       assert.deepEqual((await targets(command, cwd, home)).writes, writes, command);

@@ -282,7 +282,7 @@ interface Heredoc {
 }
 
 /** A heredoc operator with its delimiter, such as `<<-'EOF'`, `<<\EOF`, or `<<E"OF"`. */
-const HEREDOC_START = /<<(-?)[ \t]*((?:'[^']*'|"[^"]*"|\\.|[^\s'"\\<>|;&()])+)/y;
+const HEREDOC_START = /<<(-?)(?:[ \t]|\\\n)*((?:'[^']*'|"[^"]*"|\\.|[^\s'"\\<>|;&()])+)/y;
 // A `((` that never ends is read to the end of the call. The limit keeps a call with many of them fast.
 const MAX_UNCLOSED_ARITHMETIC = 100;
 /** A `#` at the start, or after one of these characters, starts a comment. */
