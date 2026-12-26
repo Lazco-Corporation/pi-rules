@@ -158,8 +158,11 @@ async function commandFiles(
       return notWritten(operands(args, []).files);
     case "touch":
       return notWritten(operands(args, TOUCH_VALUE_OPTIONS).files);
-    case "sed":
-      return notWritten(inPlaceFiles(args, (arg) => arg.startsWith("-i") || arg.startsWith("--in-place"), ["-e", "-f"], ["-l"]));
+    case "sed": {
+      // BSD sed takes the backup suffix as its own word. In `sed -i '' <script> <file>` it is empty, and it is not the script.
+      const withoutSuffix = args.filter((arg, index) => !(arg === "" && args[index - 1] === "-i"));
+      return notWritten(inPlaceFiles(withoutSuffix, (arg) => arg.startsWith("-i") || arg.startsWith("--in-place"), ["-e", "-f"], ["-l"]));
+    }
     case "perl":
       // `-M` and `-I` take an attached value, so `-Mstrict` is not `-i`.
       return notWritten(inPlaceFiles(args, (arg) => /^-[a-zA-HJ-LN-Z]*i/.test(arg), ["-e", "-E"], []));
@@ -194,8 +197,7 @@ function operands(args: string[], valueOptions: string[]): { files: string[]; va
       values.set(longName, longValue);
       continue;
     }
-    // An empty word is never a file. In BSD `sed -i '' <script> <file>` it is the backup suffix, and the script is the next operand.
-    if (arg.length > 0 && !arg.startsWith("-")) files.push(arg);
+    if (!arg.startsWith("-")) files.push(arg);
   }
   return { files, values };
 }

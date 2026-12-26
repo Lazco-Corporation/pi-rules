@@ -44,6 +44,7 @@ test("finds the files that a command writes", async () => {
       ["cp a.ts x.js sub/", ["sub/a.ts", "sub/x.js"]],
       ["mv a.ts renamed.ts", ["renamed.ts"]],
       ["perl -pi -e 's/a/b/' z.pl", ["z.pl"]],
+      ["perl -i -ne '' z.pl", ["z.pl"]],
       ["sudo FOO=1 touch new.md", ["new.md"]],
       ["printf 'x' > out.txt 2>&1", ["out.txt"]],
       ["node x.js &> log.txt", ["log.txt"]],
