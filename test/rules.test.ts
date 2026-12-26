@@ -1004,6 +1004,40 @@ test("the working project does not load its rules twice as another project", asy
   });
 });
 
+test("a worktree of the working project loads no second copy of a rule", async () => {
+  await withTempDirectory(async (root) => {
+    const cwd = path.join(root, "project");
+    const worktree = path.join(cwd, ".worktrees", "one");
+    await mkdir(path.join(cwd, ".git"), { recursive: true });
+    await mkdir(worktree, { recursive: true });
+    await writeFile(path.join(worktree, ".git"), "gitdir: ../../.git/worktrees/one\n", "utf8");
+    for (const checkout of [cwd, worktree]) {
+      await writeRule(checkout, ".pi/rules/base.md", "Base rule");
+      await writeRule(checkout, ".pi/rules/ts.md", '---\npaths: "src/**/*.ts"\n---\nTypeScript rule');
+    }
+    const fake = createFakePi();
+    extensionTrusting([worktree])(fake.api);
+    await fake.emit("session_start", { type: "session_start", reason: "startup" }, { cwd });
+    await fake.emit("before_agent_start", { type: "before_agent_start" }, { cwd });
+    const loads = () =>
+      fake.session.entries.filter((entry) => entry.customType === CUSTOM_MESSAGE_TYPE).flatMap((entry: Loose) => entry.details.sources);
+
+    // The worktree comes first, so the model does not have the path rule of the working project yet.
+    const file = path.join(worktree, "src", "a.ts");
+    assert.equal((await fake.emit("tool_call", toolCall("edit", file), { cwd })).block, true);
+    await fake.emit("turn_end", { type: "turn_end" }, { cwd });
+    assert.deepEqual(loads(), [".pi/rules/base.md", ".pi/rules/ts.md"]);
+    assert.deepEqual(fake.sent[0].message.details.targets, { ".pi/rules/ts.md": [".worktrees/one/src/a.ts"] });
+    assert.equal(await fake.emit("tool_call", toolCall("edit", "src/a.ts"), { cwd }), undefined);
+
+    // A rule that the branch of the worktree changed is another rule.
+    await writeRule(worktree, ".pi/rules/ts.md", '---\npaths: "src/**/*.ts"\n---\nTypeScript rule of the branch');
+    assert.equal((await fake.emit("tool_call", toolCall("edit", file), { cwd })).block, true);
+    await fake.emit("turn_end", { type: "turn_end" }, { cwd });
+    assert.deepEqual(loads(), [".pi/rules/base.md", ".pi/rules/ts.md", `${worktree}/.pi/rules/ts.md`]);
+  });
+});
+
 test("a trust file that cannot be read trusts no other project", async () => {
   await withTwoProjects(async (cwd, other) => {
     const failing = new OtherProjects({ get: () => { throw new Error("broken trust.json"); } });

@@ -221,10 +221,12 @@ export function makeExtension(options: { otherProjects?: () => OtherProjects } =
         for (const diagnostic of other.diagnostics) {
           reportWarning(`[pi-rules] skipped ${diagnostic.sourceLabel}: ${diagnostic.reason}`);
         }
-        for (const rule of [...rules, ...other.rules]) {
+        for (const candidate of [...rules, ...other.rules]) {
+          if (!hasFileTrigger(candidate) || !ruleAppliesToTarget(candidate, target)) continue;
+          if (!accessMatchesEvents(candidate, access)) continue;
+          // A worktree of the working project holds a copy of each rule file. A rule of this session with the same content stands in for a copy, so the model gets the text once.
+          const rule = rules.includes(candidate) ? candidate : (rules.find((own) => own.hash === candidate.hash) ?? candidate);
           if (state.rules.has(rule.id)) continue;
-          if (!hasFileTrigger(rule) || !ruleAppliesToTarget(rule, target)) continue;
-          if (!accessMatchesEvents(rule, access)) continue;
           if (access !== "read" && rule.timing !== "after") shouldBlock = true;
           // Show the file for a scoped rule, and for any rule of another project.
           const showTarget = isScoped(rule) || !rules.includes(rule);
