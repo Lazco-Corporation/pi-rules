@@ -21,6 +21,7 @@ Releases up to 0.6.0 are from the original package `@tigorhutasuhut/pi-rules`.
   Before, such a `<<` was read as the start of a heredoc, and each later line of the call was dropped.
 - The commands after a `#` inside a word, such as a URL that ends in `#top`, now count.
   Before, such a `#` was read as the start of a comment.
+- `sed -i '' '<script>' <file>` no longer counts the script as a changed file.
 
 ## [0.12.1] - 2026-11-19
 

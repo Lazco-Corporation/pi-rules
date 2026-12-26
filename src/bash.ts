@@ -194,7 +194,8 @@ function operands(args: string[], valueOptions: string[]): { files: string[]; va
       values.set(longName, longValue);
       continue;
     }
-    if (!arg.startsWith("-")) files.push(arg);
+    // An empty word is never a file. In BSD `sed -i '' <script> <file>` it is the backup suffix, and the script is the next operand.
+    if (arg.length > 0 && !arg.startsWith("-")) files.push(arg);
   }
   return { files, values };
 }

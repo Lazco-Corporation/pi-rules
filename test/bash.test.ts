@@ -34,6 +34,8 @@ test("finds the files that a command writes", async () => {
   await inProject(async (cwd, home) => {
     const cases: Array<[string, string[]]> = [
       ["sed -i 's/a/b/' a.ts", ["a.ts"]],
+      ["sed -i '' 's/a/b/' a.ts", ["a.ts"]],
+      ["sed -i '' -e 's/a/b/' a.ts sub/y.go", ["a.ts", "sub/y.go"]],
       ["sed -i.bak -e 's/a/b/' a.ts sub/y.go", ["a.ts", "sub/y.go"]],
       ["cd sub && sed -i 's/a/b/' y.go", ["sub/y.go"]],
       ["echo hi >> ~/.zshrc", ["~/.zshrc"]],
