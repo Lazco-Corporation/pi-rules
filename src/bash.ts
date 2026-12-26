@@ -281,8 +281,8 @@ interface Heredoc {
   stripTabs: boolean;
 }
 
-/** A heredoc operator with its delimiter, such as `<<-'EOF'`. */
-const HEREDOC_START = /<<(-?)[ \t]*(['"]?)([^\s'"<>|;&()]+)\2/y;
+/** A heredoc operator with its delimiter, such as `<<-'EOF'`, `<<\EOF`, or `<<E"OF"`. */
+const HEREDOC_START = /<<(-?)[ \t]*((?:'[^']*'|"[^"]*"|\\.|[^\s'"\\<>|;&()])+)/y;
 // Each `((` is checked up to its end. The limit keeps a call with many `((` that never end fast.
 const MAX_ARITHMETIC_LENGTH = 1000;
 /** A `#` at the start, or after one of these characters, starts a comment. */
@@ -389,7 +389,7 @@ function logicalLines(command: string): string[] {
       const isHereString = command[index + 2] === "<";
       HEREDOC_START.lastIndex = index;
       const match = isHereString || inArithmetic() ? null : HEREDOC_START.exec(command);
-      if (match) heredocs.push({ word: (match[3] ?? "").replaceAll("\\", ""), stripTabs: match[1] === "-" });
+      if (match) heredocs.push({ word: withoutQuotes(match[2] ?? ""), stripTabs: match[1] === "-" });
       index += match ? match[0].length - 1 : isHereString ? 2 : 1;
     } else if (char === "(") {
       index = openParenthesis(index, "(");
@@ -403,6 +403,11 @@ function logicalLines(command: string): string[] {
   take(command.length, command.length);
   lines.push(line);
   return lines.filter((text) => text.trim().length > 0);
+}
+
+/** The delimiter as the end line shows it: without its quotes, and without a `\` that is not in single quotes. */
+function withoutQuotes(delimiter: string): string {
+  return delimiter.replace(/'([^']*)'|"([^"]*)"|\\(.)/g, (_match, single, double, escaped) => single ?? double ?? escaped);
 }
 
 /** The position after the body of a heredoc that starts at `start`. It is the end of the command when no line closes the body. */

@@ -86,6 +86,9 @@ test("finds the files that a command writes", async () => {
       ["(( $(cat <<EOF\n> body.txt\nEOF\n) > 0 ))\ntouch new.md", ["new.md"]],
       // The lines after a heredoc count, for each form of its delimiter and each text in its body.
       ["cat <<\\EOF\n> body.txt\nEOF\ntouch new.md", ["new.md"]],
+      ['cat <<E"OF"\n> body.txt\nEOF\ntouch new.md', ["new.md"]],
+      ["cat <<'E\\OF'\n> body.txt\nE\\OF\ntouch new.md", ["new.md"]],
+      ["cat <<'E OF'\n> body.txt\nE OF\ntouch new.md", ["new.md"]],
       ["cat > notes.md <<'EOF'\nit's one \\\nEOF\ntouch new.md", ["notes.md", "new.md"]],
       ['gh pr create --body "$(cat <<\'EOF\'\nit\'s "one\nEOF\n)"\ntouch new.md', ["new.md"]],
       ["(cat <<EOF\n> body.txt\nEOF\n) | wc -l; touch new.md", ["new.md"]],
