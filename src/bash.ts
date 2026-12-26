@@ -280,11 +280,13 @@ interface Heredoc {
 
 /** A heredoc operator with its delimiter, such as `<<-'EOF'`. */
 const HEREDOC_START = /<<(-?)[ \t]*(['"]?)([^\s'"<>|;&()]+)\2/y;
+/** A `#` at the start, or after one of these characters, starts a comment. */
+const WORD_BREAKS = " \t\n;&|()<>`";
 
 /**
  * Lines of the command, without heredoc bodies, and with `\` line continuations joined.
  * A newline inside quotes does not end a line, so the later lines of a quoted message are not read as commands.
- * `<<` is read as bash reads it: in quotes and in a comment it is text, and in arithmetic it is a shift.
+ * `<<` and `#` are read as bash reads them: in quotes they are text, `<<` in arithmetic is a shift, and `#` inside a word belongs to the word.
  */
 function logicalLines(command: string): string[] {
   const lines: string[] = [];
@@ -350,8 +352,13 @@ function logicalLines(command: string): string[] {
     } else if (char === "$" && next === "#") {
       index++;
     } else if (char === "#" && open.at(-1) !== "{") {
-      // shell-quote starts a comment at each other unquoted `#`, also inside a word. A quote character in a comment opens nothing.
-      index = endAt(command.indexOf("\n", index)) - 1;
+      if (index === 0 || WORD_BREAKS.includes(command[index - 1] ?? "")) {
+        // A quote character in a comment opens nothing.
+        index = endAt(command.indexOf("\n", index)) - 1;
+      } else if (!open.includes('"')) {
+        // shell-quote starts a comment at each unquoted `#`. bash does not inside a word, so this `#` gets a `\`.
+        take(index, index, "\\");
+      }
     } else if (char === "<" && next === "<") {
       const isHereString = command[index + 2] === "<";
       HEREDOC_START.lastIndex = index;

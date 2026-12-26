@@ -82,6 +82,9 @@ test("finds the files that a command writes", async () => {
       ["cat > notes.md <<'EOF'\nit's one \\\nEOF\ntouch new.md", ["notes.md", "new.md"]],
       ['gh pr create --body "$(cat <<\'EOF\'\nit\'s "one\nEOF\n)"\ntouch new.md', ["new.md"]],
       ["(cat <<EOF\n> body.txt\nEOF\n) | wc -l; touch new.md", ["new.md"]],
+      // `#` inside a word starts no comment.
+      ["echo a#b; touch new.md", ["new.md"]],
+      ["curl -s https://example.com/page#top && touch new.md", ["new.md"]],
     ];
     for (const [command, writes] of cases) {
       assert.deepEqual((await targets(command, cwd, home)).writes, writes, command);
