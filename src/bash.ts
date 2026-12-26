@@ -306,10 +306,19 @@ function logicalLines(command: string): string[] {
   const previous = (index: number) => (index > pendingFrom ? command[index - 1] : line.at(-1));
   // The open `"`, `$(`, `(`, `((`, `$[`, `[`, `[[`, `${`, and backticks, innermost last. A substitution in a quote starts new quoting, as in `"$(tr -d '"')"`.
   const open: string[] = [];
+  // A command substitution inside `[[ … ]]` or inside arithmetic is read as commands again.
+  const isNearest = (...frames: string[]) =>
+    Math.max(...frames.map((frame) => open.lastIndexOf(frame))) > Math.max(open.lastIndexOf("$("), open.lastIndexOf("`"));
+  // A `[[` with no ` ]]` after it is a plain word, such as an argument of `echo`. The last ` ]]` is found once, to keep a call with many `[[` fast.
+  let lastPatternEnd: number | undefined;
+  const hasPatternEnd = (from: number): boolean => {
+    lastPatternEnd ??= Math.max(...[" ]]", "\t]]", "\n]]"].map((end) => command.lastIndexOf(end)));
+    return lastPatternEnd >= from;
+  };
   const startsWord = (index: number): boolean => {
     const before = previous(index);
     // In `[[ … ]]`, a `(` or a `|` belongs to the pattern, so only white space ends a word there.
-    return before === undefined || (open.includes("[[") ? " \t\n" : WORD_BREAKS).includes(before);
+    return before === undefined || (isNearest("[[") ? " \t\n" : WORD_BREAKS).includes(before);
   };
   const endAt = (found: number) => (found === -1 ? command.length : found);
   // bash reads `((` as arithmetic only when a `)` follows the `)` that closes the second `(`. If not, the `((` opens two subshells.
@@ -332,9 +341,6 @@ function logicalLines(command: string): string[] {
     open.push(isArithmetic ? "((" : frame);
     return isArithmetic ? at + 1 : at;
   };
-  // `<<` is a shift in `((…))` and `$[…]` arithmetic, and a heredoc again in a command substitution inside that arithmetic.
-  const inArithmetic = () =>
-    Math.max(open.lastIndexOf("(("), open.lastIndexOf("$[")) > Math.max(open.lastIndexOf("$("), open.lastIndexOf("`"));
   // The heredocs of the current line. Their bodies start after the next newline.
   const heredocs: Heredoc[] = [];
   // The position after a `$(…)` or after a pair of backticks. A `#` there goes on with the word.
@@ -399,7 +405,8 @@ function logicalLines(command: string): string[] {
     } else if (char === "<" && next === "<") {
       const isHereString = command[index + 2] === "<";
       HEREDOC_START.lastIndex = index;
-      const match = isHereString || inArithmetic() ? null : HEREDOC_START.exec(command);
+      // In `((…))` and `$[…]` arithmetic, `<<` is a shift.
+      const match = isHereString || isNearest("((", "$[") ? null : HEREDOC_START.exec(command);
       if (match) heredocs.push({ word: withoutQuotes(match[2] ?? ""), stripTabs: match[1] === "-" });
       index += match ? match[0].length - 1 : isHereString ? 2 : 1;
     } else if (char === "$" && next === "[") {
@@ -409,10 +416,10 @@ function logicalLines(command: string): string[] {
       open.push("[");
     } else if (char === "]" && (open.at(-1) === "$[" || open.at(-1) === "[")) {
       open.pop();
-    } else if (char === "[" && next === "[" && startsWord(index) && /\s/.test(command[index + 2] ?? "")) {
+    } else if (char === "[" && next === "[" && startsWord(index) && /\s/.test(command[index + 2] ?? "") && hasPatternEnd(index + 2)) {
       open.push("[[");
       index++;
-    } else if (char === "]" && next === "]" && open.includes("[[") && /\s/.test(previous(index) ?? "")) {
+    } else if (char === "]" && next === "]" && isNearest("[[") && /\s/.test(previous(index) ?? "")) {
       // A pattern can hold a `(` with no `)`, so `]]` also closes what is open inside.
       open.length = open.lastIndexOf("[[");
       index++;

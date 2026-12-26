@@ -102,6 +102,7 @@ test("finds the files that a command writes", async () => {
       ["[[ $l =~ ^(#|$) ]] && cat <<EOF\nit's\nEOF\ntouch new.md", ["new.md"]],
       ["[[ $l =~ ^(a|#b)$ ]] || touch new.md", ["new.md"]],
       ["[[ -f a.ts ]] # it's a comment; touch gone.md\ntouch new.md", ["new.md"]],
+      ['y="$(echo [[ ok)"\ntouch n1.md\necho "z" > n2.md', ["n1.md", "n2.md"]],
       // A `\\` at the end of a line joins the next line with no space, so a `#` there can be inside a word.
       ["echo foo\\\n#bar; touch new.md", ["new.md"]],
       ["echo foo \\\n# it's a comment; touch gone.md\ntouch new.md", ["new.md"]],
@@ -121,6 +122,9 @@ test("does not count text, file descriptors, or heredoc code as writes", async (
       'git commit -m "fix > x"',
       'git commit -m "fix\n\ncp a.ts b.ts"',
       "git commit -m 'fix\necho x > out.txt'",
+      // `[[` with no `]]` is a plain word, and a substitution in `[[ … ]]` has its own comments.
+      "echo [[ ok;#c; touch gone.md",
+      "[[ -n $(ls;#c > gone.md\n) ]] && ls",
       'if [ ${#files[@]} -gt 0 ]; then git commit -m "fix\n\ncp a.ts b.ts"; fi',
       "sed -n 1,5p a.ts",
       "python3 - <<'PY'\nopen('a.ts', 'w').write('x')\nPY",
