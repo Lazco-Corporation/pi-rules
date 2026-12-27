@@ -8,8 +8,9 @@ Releases up to 0.6.0 are from the original package `@tigorhutasuhut/pi-rules`.
 
 ### Fixed
 
-- When you start pi in a git worktree, a file of the main checkout now loads the rules of the main checkout.
+- When you start pi in a git worktree, a file of the main checkout now loads the rules of the main checkout, when pi trusts the main checkout.
   Before, such a file loaded no project rule, because the worktree is inside the main checkout.
+  The same holds for a nested repository and a submodule, with a file of the project around it.
 
 ## [0.13.0] - 2026-12-26
 

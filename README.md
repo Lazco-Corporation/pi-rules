@@ -222,8 +222,8 @@ A trusted parent directory also trusts the projects in it.
 A rule file with the same content as a rule that the model already has does not load again.
 So a git worktree of a project loads only the rules that its branch changed.
 
-A git worktree is a project of its own.
-When you start pi in a worktree, a file of the main checkout loads the rules of the main checkout.
+A git project inside another one is a project of its own: a git worktree in its main checkout, a nested repository, or a submodule.
+When you start pi there, a file of the outer project loads the rules of the outer project, when pi trusts the outer project.
 
 ### Tools
 

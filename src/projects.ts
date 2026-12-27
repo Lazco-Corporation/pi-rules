@@ -12,7 +12,7 @@ export interface OtherProjectRules {
 }
 
 /**
- * The project rules of git projects outside the working directory, for the files that the agent touches there.
+ * The project rules of git projects other than the working project, for the files that the agent touches there.
  * A project counts only when pi trusts it, because its rules reach the model as instructions.
  */
 export class OtherProjects {

@@ -1077,7 +1077,7 @@ test("a session in a worktree loads the rules of the main checkout for its files
   });
 });
 
-test("a session in a directory of a project loads no rule of that project twice", async () => {
+test("a session in a directory of a project loads no rule of the project root", async () => {
   await withTwoProjects(async (_cwd, other) => {
     // No `.git` here: this directory belongs to the project above it.
     const cwd = path.join(other, "packages", "app");
