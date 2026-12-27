@@ -1039,6 +1039,61 @@ test("a worktree of the working project loads no second copy of a rule", async (
   });
 });
 
+test("a session in a worktree loads the rules of the main checkout for its files", async () => {
+  await withTempDirectory(async (root) => {
+    const main = path.join(root, "project");
+    const cwd = path.join(main, ".worktrees", "one");
+    await mkdir(path.join(main, ".git"), { recursive: true });
+    await mkdir(cwd, { recursive: true });
+    await writeFile(path.join(cwd, ".git"), "gitdir: ../../.git/worktrees/one\n", "utf8");
+    for (const checkout of [main, cwd]) {
+      await writeRule(checkout, ".pi/rules/base.md", "Base rule");
+      await writeRule(checkout, ".pi/rules/ts.md", '---\npaths: "src/**/*.ts"\n---\nTypeScript rule');
+    }
+    // The branch of the worktree changed this rule.
+    await writeRule(main, ".pi/rules/docs.md", '---\npaths: "**/*.md"\n---\nDocs rule');
+    await writeRule(cwd, ".pi/rules/docs.md", '---\npaths: "**/*.md"\n---\nDocs rule of the branch');
+
+    const fake = createFakePi();
+    extensionTrusting([main])(fake.api);
+    await fake.emit("session_start", { type: "session_start", reason: "startup" }, { cwd });
+    await fake.emit("before_agent_start", { type: "before_agent_start" }, { cwd });
+    const loads = () =>
+      fake.session.entries.filter((entry) => entry.customType === CUSTOM_MESSAGE_TYPE).flatMap((entry: Loose) => entry.details.sources);
+    assert.deepEqual(loads(), [".pi/rules/base.md"]);
+
+    // The rule of the session has the same text, so it loads, and the copy of the main checkout does not.
+    const source = path.join(main, "src", "a.ts");
+    assert.equal((await fake.emit("tool_call", toolCall("edit", source), { cwd })).block, true);
+    await fake.emit("turn_end", { type: "turn_end" }, { cwd });
+    assert.deepEqual(loads(), [".pi/rules/base.md", ".pi/rules/ts.md"]);
+    assert.equal(await fake.emit("tool_call", toolCall("edit", source), { cwd }), undefined);
+    assert.equal(await fake.emit("tool_call", toolCall("edit", "src/a.ts"), { cwd }), undefined);
+
+    // The main checkout has another text for this rule, so its own version loads for its file.
+    assert.equal((await fake.emit("tool_call", toolCall("edit", path.join(main, "README.md")), { cwd })).block, true);
+    await fake.emit("turn_end", { type: "turn_end" }, { cwd });
+    assert.deepEqual(loads(), [".pi/rules/base.md", ".pi/rules/ts.md", `${main}/.pi/rules/docs.md`]);
+  });
+});
+
+test("a session in a directory of a project loads no rule of the project root", async () => {
+  await withTwoProjects(async (_cwd, other) => {
+    // No `.git` here: this directory belongs to the project above it.
+    const cwd = path.join(other, "packages", "app");
+    await writeRule(cwd, ".pi/rules/app.md", "App rule");
+    await writeRule(cwd, "src/a.ts", "export {};\n");
+    const fake = createFakePi();
+    extensionTrusting([other])(fake.api);
+    await fake.emit("session_start", { type: "session_start", reason: "startup" }, { cwd });
+    await fake.emit("before_agent_start", { type: "before_agent_start" }, { cwd });
+    assert.equal(await fake.emit("tool_call", toolCall("edit", "src/a.ts"), { cwd }), undefined);
+    await fake.emit("turn_end", { type: "turn_end" }, { cwd });
+    const loads = fake.session.entries.filter((entry) => entry.customType === CUSTOM_MESSAGE_TYPE).flatMap((entry: Loose) => entry.details.sources);
+    assert.deepEqual(loads, [".pi/rules/app.md"]);
+  });
+});
+
 test("the worktrees of another project load one copy of a rule", async () => {
   await withTwoProjects(async (cwd, other) => {
     const worktrees = [path.join(other, ".worktrees", "one"), path.join(other, ".worktrees", "two")];

@@ -4,6 +4,14 @@ All releases of `@lazco/pi-rules` are in this file.
 The newest release is at the top.
 Releases up to 0.6.0 are from the original package `@tigorhutasuhut/pi-rules`.
 
+## [0.13.1] - 2026-12-27
+
+### Fixed
+
+- When you start pi in a git worktree, a file of the main checkout now loads the rules of the main checkout, when pi trusts the main checkout.
+  Before, such a file loaded no project rule, because the worktree is inside the main checkout.
+  The same holds for a nested repository and a submodule, with a file of the project around it.
+
 ## [0.13.0] - 2026-12-26
 
 ### Added
@@ -109,6 +117,7 @@ Releases up to 0.6.0 are from the original package `@tigorhutasuhut/pi-rules`.
 - Commit nudges and the `nudges` field in `rules.json`.
 - The `pi-rules:config` event and the `emitPiRulesConfig` export.
 
+[0.13.1]: https://github.com/Lazco-Corporation/pi-rules/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/Lazco-Corporation/pi-rules/compare/v0.12.1...v0.13.0
 [0.12.1]: https://github.com/Lazco-Corporation/pi-rules/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/Lazco-Corporation/pi-rules/compare/v0.11.0...v0.12.0
