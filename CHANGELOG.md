@@ -4,7 +4,7 @@ All releases of `@lazco/pi-rules` are in this file.
 The newest release is at the top.
 Releases up to 0.6.0 are from the original package `@tigorhutasuhut/pi-rules`.
 
-## [0.13.1] - 2026-12-27
+## [0.13.1] - 2026-12-30
 
 ### Fixed
 
